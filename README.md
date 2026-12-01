@@ -46,5 +46,7 @@ command in **Run on Windows**. Keep live screenshots and reports in run storage.
 
 - [Player specification and acceptance criteria](docs/SPEC.md)
 - [Development plan and current milestone](docs/development-plan.md)
+- [Research and proposed experiments](docs/research.md)
+- [Learning curves, video and decision inspection](docs/learning-visualization.md)
 - [Development, testing, commits and push](CONTRIBUTING.md)
 - [Repository instructions for agents](AGENTS.md)
