@@ -13,6 +13,14 @@ Run the unit suite and dependency check from the repository root.
 & .\.venv\Scripts\python.exe -m pip check
 ```
 
+GitHub Actions runs the synthetic suite on pull requests and supports manual
+dispatch. The Windows matrix checks the declared minimum Python 3.11 and
+the recorded Python 3.13 runtime dependencies. To reproduce the latter in a
+Windows x64 Python 3.13 environment, install with
+`python -m pip install -c requirements/windows-py313.txt -e .`.
+When updating these pins, run the tests and compare the affected live behavior
+with the saved baseline. [Test workflow](.github/workflows/test.yml)
+
 For changes to capture, timing, input or outcome detection, also run the demo
 against the affected scenario. Use `--channel msedge --attempts 5` for the
 opening regression. Give full-level evaluations enough time to finish using
