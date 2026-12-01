@@ -1,0 +1,37 @@
+# Development plan
+
+## Starting point
+
+At revision `718de3b`, the web player recognizes the opening ground obstacles
+in Stereo Madness. Five live attempts recorded 2, 2, 2, 3 and 3 observed
+landings. Six unit tests cover perception, jump timing and input cleanup.
+The evaluation loop counts landings and reports tracking loss, restart or
+timeout. Full-level completion detection and training are planned work.
+The archived baseline is run `browser-prototype--bc58`.
+
+## Milestones
+
+| Order | Work | Evidence to advance |
+| --- | --- | --- |
+| 1. Episode outcomes | Add a visual completion detector and distinguish crash, automatic restart and tracking loss. Give a fresh attempt its own observation and control state. | Exercise all outcomes with synthetic frame sequences. Compare predictions with manually labelled game clips, including a “new best” screen and a real completion screen. Verify automatic reset and key release. |
+| 2. Reactive full level | Use the first failing platform section to develop surface tracking. Add sustained hold/release control for ship sections. Keep measuring decision latency. | Preserve the opening check. Capture a confirmed normal-mode clear from start. Run five fresh full-length attempts and report the fraction cleared. |
+| 3. Learning baseline | Wrap the adapter as training episodes. Start with a discrete hold/release Deep Q-Network (DQN). Reward new progress within an attempt and completion. Collect transitions with their actual elapsed time. | First reproduce a short training run from its config and reload its checkpoint. Evaluate a frozen model against the starting policy under the same conditions. For a full-level claim, retain a confirmed clear and all evaluation outcomes. |
+| 4. Windows and more levels | Add a Steam window adapter. Calibrate capture, focus, reset and input timing on Stereo Madness. Add each new form or platformer control against the versioned level list. | Run the same outcome checks on Windows. Publish coverage per player, game version and level in the run report. |
+
+For the first learning comparison, choose and record an interaction and
+wall-clock budget before training. A proposed starting evaluation uses three
+independently trained seeds and five fresh attempts per checkpoint. Report
+per-seed results and infrastructure failures. Increase the sample before
+drawing conclusions from small differences.
+
+## Next development change
+
+Start with episode outcomes. A loss of the cube can mean a crash, an animation,
+a form change or a missed detection. Label representative sequences and test the
+transition from play to result to fresh attempt. This gives both controllers a
+usable definition of success before tuning another jump.
+
+After the learner produces checkpoints, add training curves and aligned
+evaluation clips. The Windows adapter can proceed independently once the
+episode signals are stable. Update milestone status alongside the change and
+cite the run that meets its acceptance criteria.

@@ -1,0 +1,49 @@
+# Player specification
+
+## What counts as a clear?
+
+An attempt starts at the beginning of a named level in normal mode. A clear
+requires the game's visible completion screen for that attempt. Record one
+outcome per attempt. Report clears out of all attempts, including tracking
+failures, and retain the evidence for each claimed clear.
+
+The first target is Stereo Madness in the official browser demo. The longer-term
+target is every built-in level of a recorded Steam release on Windows. At the
+start of that milestone, enumerate the levels by ID, version and mode. Include
+platformer levels with their directional controls. Evaluate community levels
+only against a named, versioned set. [Official demo](https://www.geometrydash.com/game/)
+
+## What each player may use
+
+| Player | Information and actions | Acceptance evidence |
+| --- | --- | --- |
+| Reactive | Read the rendered frames and their timing. Estimate motion, surfaces and hazards from recent frames. Choose controls on the live attempt through rules or short-horizon planning. | Capture the frame and input around a decision. A synthetic change in a hazard's position or speed should change the timing of the response. Verify clears in the playable game. |
+| Learning | Start from randomly initialized weights. Learn from its own interactions and rewards. The proposed first observation is a short history of game images plus the previous button state. | Save training budget, seeds and model checkpoint. Freeze the model for evaluation, report its clears per level and compare with its starting policy and the reactive player. |
+
+Both use ordinary player controls. Keep the agent's inputs limited to visible
+game information, previous actions and timing. Scripted level solutions, internal
+engine state and expert demonstrations fall outside this comparison.
+
+## Shared interface and episode signals
+
+The existing adapter starts an attempt, delivers the latest image with its
+presentation timestamp and sets the held/released state of the jump key. The
+game continues moving during inference. Record which observation prompted an
+action and when the adapter acknowledged it. [Game interface](../src/dashbot/game.py)
+
+The next implementation should distinguish a confirmed crash or restart, a
+confirmed clear, a time limit and an observation failure. End the episode on
+a confirmed crash or clear. Truncate an interrupted or timed-out episode and
+keep its reason. Reset held controls and observation history between attempts.
+Validate any progress estimate against visible landmarks before using its
+increase as a training reward. For platformer levels, use ordered objectives
+where horizontal movement can reverse.
+
+## Evaluation
+
+Record game target, build or demo date, display size, browser version, source
+revision, controller or checkpoint, attempt count and time limit. Use the same
+conditions for a comparison. Report clear rate, furthest verified progress,
+and frame presentation to input acknowledgement latency with its sample count.
+Use separate evaluations for trained levels and previously unseen levels.
+Keep the historical opening-obstacle test as a regression check.

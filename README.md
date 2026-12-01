@@ -39,5 +39,12 @@ Run the local tests with the virtual environment's Python.
 & .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The tests use synthetic images. Run the command above with `--headed` to
-watch the live browser check. Keep live screenshots and reports in run storage.
+The tests use synthetic images. To watch a live attempt, use the `dashbot.exe`
+command in **Run on Windows**. Keep live screenshots and reports in run storage.
+
+## Project documentation
+
+- [Player specification and acceptance criteria](docs/SPEC.md)
+- [Development plan and current milestone](docs/development-plan.md)
+- [Development, testing, commits and push](CONTRIBUTING.md)
+- [Repository instructions for agents](AGENTS.md)
