@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dashbot"
+version = "0.1.0"
+description = "Screen-based players for Geometry Dash"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2,<3",
+    "opencv-python-headless>=4.12,<6",
+    "playwright>=1.59,<2",
+]
+
+[project.scripts]
+dashbot = "dashbot.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

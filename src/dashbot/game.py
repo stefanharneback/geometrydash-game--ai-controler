@@ -1,0 +1,19 @@
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+from numpy.typing import NDArray
+
+
+@dataclass(frozen=True, slots=True)
+class Frame:
+    pixels: NDArray[np.uint8]
+    presented_ms: float
+
+
+class Game(Protocol):
+    async def reset(self) -> None: ...
+
+    async def observe(self) -> Frame: ...
+
+    async def set_jump(self, held: bool) -> None: ...
