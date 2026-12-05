@@ -3,7 +3,7 @@ import unittest
 import cv2
 import numpy as np
 
-from dashbot.vision import analyze, menu_visible
+from dashbot.vision import analyze, level_complete_visible, menu_visible, new_best_visible
 
 
 class VisionTests(unittest.TestCase):
@@ -30,3 +30,84 @@ class VisionTests(unittest.TestCase):
         self.assertIsNone(scene.floor_y)
         self.assertIsNone(scene.obstacle_gap)
         self.assertFalse(scene.grounded)
+
+    def test_tracks_a_cube_on_a_floating_platform_without_a_floor(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.rectangle(pixels, (144, 180), (177, 191), (44, 32, 30), -1)
+        cv2.rectangle(pixels, (144, 180), (177, 191), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (132, 148), (163, 178), (0, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertIsNone(scene.floor_y)
+        self.assertEqual(scene.support.y, 180)
+        self.assertTrue(scene.grounded)
+
+    def test_platform_top_does_not_replace_the_visible_floor(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.rectangle(pixels, (30, 230), (600, 264), (44, 32, 30), -1)
+        cv2.line(pixels, (30, 230), (600, 230), (245, 245, 245), 1)
+        cv2.line(pixels, (120, 264), (510, 264), (240, 240, 240), 1)
+        cv2.rectangle(pixels, (132, 199), (163, 230), (0, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.floor_y, 264)
+        self.assertEqual(scene.support.right, 601)
+
+    def test_detects_a_tinted_floor_line(self) -> None:
+        pixels = np.full((360, 640, 3), (35, 7, 180), dtype=np.uint8)
+        cv2.line(pixels, (0, 259), (639, 259), (136, 112, 250), 1)
+        cv2.rectangle(pixels, (220, 226), (250, 257), (0, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.floor_y, 259)
+        self.assertTrue(scene.grounded)
+
+    def test_retry_banner_requires_both_words_and_a_percentage(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.rectangle(pixels, (145, 118), (275, 147), (0, 210, 250), -1)
+        cv2.rectangle(pixels, (324, 118), (479, 147), (0, 210, 250), -1)
+        self.assertFalse(new_best_visible(pixels))
+
+        cv2.rectangle(pixels, (285, 179), (351, 208), (245, 245, 245), -1)
+        self.assertTrue(new_best_visible(pixels))
+        self.assertFalse(level_complete_visible(pixels))
+
+    def test_completion_detector_requires_panel_and_title(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.rectangle(pixels, (137, 30), (503, 56), (40, 225, 175), -1)
+        cv2.rectangle(pixels, (100, 30), (128, 56), (230, 222, 20), -1)
+        cv2.rectangle(pixels, (510, 30), (539, 56), (230, 222, 20), -1)
+        self.assertFalse(level_complete_visible(pixels))
+
+        cv2.rectangle(pixels, (175, 90), (463, 111), (40, 225, 175), -1)
+        self.assertTrue(level_complete_visible(pixels))
+        self.assertFalse(new_best_visible(pixels))
+
+    def test_raised_spike_has_a_dark_core_unlike_a_glowing_marker(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 285), (639, 285), (240, 240, 240), 1)
+        cv2.line(pixels, (100, 230), (500, 230), (245, 245, 245), 1)
+        triangle = np.array([(335, 229), (350, 201), (366, 229)])
+        cv2.fillConvexPoly(pixels, triangle, (24, 24, 24))
+        cv2.polylines(pixels, [triangle], True, (245, 245, 245), 2)
+        cv2.circle(pixels, (425, 213), 16, (179, 250, 167), -1)
+
+        obstacles = analyze(pixels).raised_obstacles
+
+        self.assertEqual(len(obstacles), 1)
+        self.assertLess(obstacles[0].left, 350)
+        self.assertGreater(obstacles[0].right, 350)
+
+    def test_prefers_the_cube_over_a_larger_colored_marker(self) -> None:
+        pixels = np.full((360, 640, 3), (30, 50, 140), dtype=np.uint8)
+        cv2.line(pixels, (0, 259), (639, 259), (240, 240, 240), 1)
+        cv2.circle(pixels, (166, 160), 24, (21, 244, 115), -1)
+        cv2.rectangle(pixels, (220, 226), (250, 257), (0, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertAlmostEqual(scene.player.center_x, 235, delta=1)
+        self.assertFalse(scene.flying)

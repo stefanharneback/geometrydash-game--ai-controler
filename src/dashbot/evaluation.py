@@ -1,13 +1,17 @@
+from pathlib import Path
 from time import monotonic, time
 
+import cv2
 import numpy as np
 
 from dashbot.agents.reactive import ReactivePlayer
 from dashbot.game import Game
-from dashbot.vision import analyze
+from dashbot.vision import analyze, level_complete_visible, menu_visible, new_best_visible
 
 
-async def run_attempt(game: Game, player: ReactivePlayer, seconds: float) -> dict:
+async def run_attempt(
+    game: Game, player: ReactivePlayer, seconds: float, evidence_file: Path | None = None
+) -> dict:
     await game.reset()
     start = monotonic()
     last_seen = None
@@ -20,25 +24,50 @@ async def run_attempt(game: Game, player: ReactivePlayer, seconds: float) -> dic
     landed_jumps = 0
     jump_events = []
     outcome = "time_limit"
+    last_frame = None
 
     try:
         while monotonic() - start < seconds:
             frame = await game.observe()
+            last_frame = frame
             frames += 1
             now = monotonic()
+            if last_seen is None and now - start < 3 and menu_visible(frame.pixels):
+                continue
+            if last_seen is not None and level_complete_visible(frame.pixels):
+                outcome = "completed"
+                break
+            if last_seen is not None and new_best_visible(frame.pixels):
+                outcome = "new_best"
+                break
             scene = analyze(frame.pixels)
-            if scene.player is None:
-                if last_seen is not None and now - last_seen > 0.25:
-                    outcome = "player_lost"
-                    break
-                if last_seen is None and now - start > 3:
+            if last_seen is None and (not scene.grounded or scene.flying):
+                if now - start > 3:
                     outcome = "player_not_detected"
                     break
-            else:
-                x = scene.player.center_x
-                if last_x is not None and last_x - x > frame.pixels.shape[1] * 0.08:
-                    outcome = "player_restarted"
+                continue
+            frame_height, frame_width = frame.pixels.shape[:2]
+            x = scene.player.center_x if scene.player is not None else None
+            camera_locked = last_x is not None and last_x >= frame_width * 0.29
+            frame_age_ms = time() * 1000 - frame.presented_ms
+            if (
+                camera_locked
+                and x is not None
+                and x < frame_width * 0.15
+                and scene.floor_y is not None
+                and abs(scene.floor_y - frame_height * 0.72) < frame_height * 0.025
+                and abs(scene.feet_y - scene.floor_y) < frame_height * 0.014
+            ):
+                outcome = "player_restarted"
+                break
+            if x is None or (camera_locked and x < frame_width * 0.30):
+                if last_seen is not None and now - last_seen > 5:
+                    outcome = "player_lost"
                     break
+                if last_seen is not None and now - last_seen <= 0.085:
+                    continue
+                next_jump = False
+            else:
                 last_seen = now
                 last_x = x
                 tracked_frames += 1
@@ -50,9 +79,8 @@ async def run_attempt(game: Game, player: ReactivePlayer, seconds: float) -> dic
                         jump_events[-1]["landed"] = True
                         pending_landing = False
                         observed_airborne = False
+                next_jump = player.choose_jump(scene, frame.presented_ms, frame_age_ms)
 
-            frame_age_ms = time() * 1000 - frame.presented_ms
-            next_jump = player.choose_jump(scene, frame.presented_ms, frame_age_ms)
             if next_jump != jump_held:
                 await game.set_jump(next_jump)
                 jump_held = next_jump
@@ -73,10 +101,18 @@ async def run_attempt(game: Game, player: ReactivePlayer, seconds: float) -> dic
     finally:
         await game.set_jump(False)
 
+    duration = monotonic() - start
+    if evidence_file is not None and last_frame is not None:
+        encoded, pixels = cv2.imencode(".png", last_frame.pixels)
+        if not encoded:
+            raise RuntimeError("Could not encode the last frame.")
+        with evidence_file.open("xb") as file:
+            file.write(pixels.tobytes())
+
     latencies = [event["frame_to_key_ms"] for event in jump_events]
     return {
         "outcome": outcome,
-        "seconds": round(monotonic() - start, 3),
+        "seconds": round(duration, 3),
         "frames": frames,
         "tracked_frames": tracked_frames,
         "landed_jumps": landed_jumps,
@@ -84,4 +120,5 @@ async def run_attempt(game: Game, player: ReactivePlayer, seconds: float) -> dic
         if latencies
         else None,
         "jumps": jump_events,
+        "evidence": str(evidence_file) if evidence_file is not None and last_frame else None,
     }

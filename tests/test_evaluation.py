@@ -11,6 +11,21 @@ from dashbot.vision import Box, Scene
 
 
 class EvaluationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ignores_start_menu_during_transition_to_play(self) -> None:
+        game = AsyncMock(spec=Game)
+        frame = Frame(np.zeros((360, 640, 3), dtype=np.uint8), time() * 1000)
+        game.observe.side_effect = [frame, frame, RuntimeError("frame stream closed")]
+        scene = Scene(Box(112, 236, 32, 32), 268, ())
+
+        with (
+            patch("dashbot.evaluation.menu_visible", side_effect=[True, False]),
+            patch("dashbot.evaluation.analyze", return_value=scene) as analyze,
+            self.assertRaisesRegex(RuntimeError, "frame stream closed"),
+        ):
+            await run_attempt(game, ReactivePlayer(), seconds=10)
+
+        analyze.assert_called_once()
+
     async def test_releases_jump_when_capture_fails(self) -> None:
         game = AsyncMock(spec=Game)
         game.observe.side_effect = [

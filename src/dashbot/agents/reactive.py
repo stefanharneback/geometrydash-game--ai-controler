@@ -1,13 +1,94 @@
-from dashbot.vision import Scene
+from dashbot.vision import Scene, Surface
 
 
 class ReactivePlayer:
     def __init__(self) -> None:
         self._previous_gap: tuple[int, float] | None = None
+        self._previous_clearance: float | None = None
+        self._previous_flight: tuple[float, float] | None = None
+        self._flight_held = False
+        self._previous_support: tuple[Surface, float] | None = None
 
     def choose_jump(self, scene: Scene, presented_ms: float, frame_age_ms: float) -> bool:
+        if scene.flying and scene.player is not None:
+            self._previous_gap = None
+            self._previous_clearance = None
+            self._previous_support = None
+            self._flight_held = self._fly(scene, presented_ms, frame_age_ms)
+            return self._flight_held
+        if (
+            scene.player is None
+            and self._previous_flight is not None
+            and 0 <= presented_ms - self._previous_flight[1] < 85
+        ):
+            return self._flight_held
+        self._previous_flight = None
         gap = scene.obstacle_gap
-        if scene.player is None or not scene.grounded or gap is None:
+        platform = self._platform(scene, presented_ms)
+        clearance = (
+            scene.floor_y - scene.feet_y
+            if scene.floor_y is not None and scene.feet_y is not None
+            else None
+        )
+        landing_on_floor = (
+            scene.player is not None
+            and scene.next_obstacle is not None
+            and scene.next_obstacle.width < scene.player.width * 3
+            and clearance is not None
+            and self._previous_clearance is not None
+            and 0 <= clearance < min(self._previous_clearance, scene.player.width * 3.8)
+        )
+        self._previous_clearance = clearance
+        takeoff = None
+        low_platform_gaps = []
+        height = platform.y if platform is not None else scene.floor_y
+        if scene.player is not None and height is not None:
+            width = scene.cube_width or scene.player.width
+            low_platform_gaps = [
+                obstacle.left - scene.player.right
+                for obstacle in scene.platforms
+                if obstacle.left >= scene.player.center_x
+                and width * 0.50 <= height - obstacle.y < width * 1.35
+            ]
+        if scene.player is not None and platform is not None:
+            # Decide before contact so a narrow platform remains jumpable.
+            gaps = [
+                spike.left - scene.player.right
+                for spike in scene.raised_obstacles
+                if spike.left >= scene.player.center_x
+                and spike.top < platform.y - scene.player.width * 0.20
+                and abs(spike.bottom - platform.y) < scene.player.width * 0.18
+            ]
+            gaps.extend(low_platform_gaps)
+            if (
+                gap is not None
+                and scene.floor_y is not None
+                and abs(platform.y - scene.floor_y) < scene.player.width * 0.18
+            ):
+                gaps.append(gap)
+            if not (
+                self._can_step_down(scene, platform.right, platform.y)
+                or self._can_drop_below_spikes(scene, platform.right, platform.y)
+                or self._can_walk_off(scene, platform.right, platform.y)
+            ):
+                if platform.right - platform.left >= width * 2.45:
+                    takeoff = self._rising_takeoff(scene, platform.right, platform.y)
+                if takeoff is None:
+                    gaps.append(round(platform.right - scene.player.center_x))
+            gap = min(gaps, default=None)
+        elif low_platform_gaps:
+            gap = min(low_platform_gaps) if gap is None else min(gap, *low_platform_gaps)
+        if takeoff is not None:
+            delay = 40 + min(60, max(0, frame_age_ms))
+            advance = (scene.cube_width or scene.player.width) * 0.0105 * delay
+            if scene.player.center_x + advance >= takeoff:
+                self._previous_gap = None
+                return True
+        if (
+            scene.player is None
+            or gap is None
+            or (not scene.grounded and platform is None and not landing_on_floor)
+        ):
             self._previous_gap = None
             return False
 
@@ -24,4 +105,202 @@ class ReactivePlayer:
                     max(scene.player.width * 1.25, scene.player.width + speed * dispatch_ms),
                 )
         self._previous_gap = (gap, presented_ms)
+        if scene.grounded:
+            width = scene.cube_width or scene.player.width
+            if any(
+                abs(spike.left - scene.player.right - gap) < width * 0.1
+                and width * 2.35 <= spike.width <= width * 3.55
+                and spike.height < width * 1.15
+                for spike in (*scene.obstacles, *scene.raised_obstacles)
+            ):
+                # Preserve the descending half of the jump for the last spike.
+                lead -= width * 0.48
+        if landing_on_floor and platform is None:
+            lead += min(scene.player.width * 1.6, clearance * 0.65)
+        if clearance is not None and abs(clearance) < scene.player.width * 0.18:
+            takeoff = self._floor_takeoff(scene)
+            if takeoff is not None:
+                delay = 52 + min(60, max(0, frame_age_ms))
+                advance = (scene.cube_width or scene.player.width) * 0.0105 * delay
+                if scene.player.center_x + advance >= takeoff:
+                    return True
         return gap <= lead
+
+    def _platform(self, scene: Scene, presented_ms: float) -> Surface | None:
+        platform = scene.support or scene.landing_platform
+        if self._previous_support is not None and scene.player is not None:
+            previous, previous_ms = self._previous_support
+            width = scene.cube_width or scene.player.width
+            interval = presented_ms - previous_ms
+            if (
+                0 < interval < 85
+                and previous.right - previous.left < width * 4
+                and (scene.floor_y is None or scene.floor_y - previous.y > width * 0.4)
+                and abs(scene.feet_y - previous.y) < width * 0.7
+                and (platform is None or platform.y - previous.y > width * 0.45)
+            ):
+                offset = round(width * 0.0105 * interval)
+                if (
+                    previous.right - offset > scene.player.center_x - width * 0.40
+                    and previous.left - offset < scene.player.right
+                ):
+                    return Surface(previous.left - offset, previous.right - offset, previous.y)
+        if platform is None:
+            self._previous_support = None
+            return None
+        if self._previous_support is not None and scene.player is not None:
+            previous, previous_ms = self._previous_support
+            width = scene.cube_width or scene.player.width
+            interval = presented_ms - previous_ms
+            movement = previous.left - platform.left
+            expected_edge = platform.left + previous.right - previous.left
+            if (
+                0 < interval < 100
+                and 0 <= movement <= width * 0.02 * interval
+                and abs(platform.y - previous.y) < width * 0.55
+                and scene.player.left <= platform.right <= scene.player.right + 3
+                and width * 0.2 < expected_edge - platform.right < width * 1.25
+            ):
+                # The visible outline can end where the cube covers it.
+                platform = Surface(platform.left, expected_edge, platform.y)
+        self._previous_support = (platform, presented_ms)
+        return platform
+
+    def _fly(self, scene: Scene, presented_ms: float, frame_age_ms: float) -> bool:
+        y = scene.player.center_y
+        projected = y
+        if self._previous_flight is not None:
+            previous_y, previous_ms = self._previous_flight
+            elapsed = presented_ms - previous_ms
+            if 0 < elapsed <= 150:
+                delay = 95 + min(60, max(0, frame_age_ms))
+                projected += (y - previous_y) * delay / elapsed
+        self._previous_flight = (y, presented_ms)
+        return projected > scene.frame_height * 0.50
+
+    @staticmethod
+    def _jump_travel(width: float, rise: float) -> float:
+        # Solve the measured jump arc at the desired landing height.
+        return width * (1.92 + (1.92**2 - 1.68 * rise) ** 0.5) / 0.84
+
+    def _floor_takeoff(self, scene: Scene) -> float | None:
+        obstacle = scene.next_obstacle
+        if obstacle is None or scene.floor_y is None:
+            return None
+        width = scene.cube_width or scene.player.width
+        for surface in scene.platforms:
+            rise = (scene.floor_y - surface.y) / width
+            if (
+                0.65 <= rise <= 1.3
+                and width * 0.7 <= surface.right - surface.left <= width * 1.25
+                and width * 1.45 <= surface.left - obstacle.left <= width * 2.6
+                and not any(
+                    hazard.left < surface.right
+                    and hazard.right > surface.left
+                    and abs(hazard.bottom - surface.y) < width * 0.2
+                    for hazard in scene.raised_obstacles
+                )
+            ):
+                return (surface.left + surface.right) / 2 - self._jump_travel(width, rise)
+        return None
+
+    @staticmethod
+    def _can_walk_off(scene: Scene, edge: int, height: int) -> bool:
+        width = scene.cube_width or scene.player.width
+        surfaces = scene.platforms
+        if scene.floor_span is not None:
+            surfaces = (*surfaces, scene.floor_span)
+        for surface in surfaces:
+            drop = surface.y - height
+            if not width * 0.65 < drop < width * 2.2:
+                continue
+            landing_x = edge + (drop * width / 0.42) ** 0.5
+            if not surface.left < edge < landing_x + width < surface.right:
+                continue
+            if any(
+                abs(hazard.y - surface.y) < width * 0.14
+                and hazard.left < landing_x + width
+                and hazard.right > edge - width * 0.4
+                and height + 0.42 * max(0, hazard.right + width * 0.4 - edge)**2 / width
+                >= surface.y - width * 0.85
+                for hazard in scene.floor_hazards
+            ):
+                continue
+            if not any(
+                abs(spike.bottom - surface.y) < width * 0.26
+                and spike.left < landing_x + width * 0.7
+                and spike.right > edge - width * 0.4
+                and height + 0.42 * max(0, spike.right + width * 0.4 - edge)**2 / width
+                >= spike.top - width * 0.08
+                for spike in (*scene.raised_obstacles, *scene.obstacles)
+            ):
+                return True
+        return False
+
+    def _rising_takeoff(self, scene: Scene, edge: int, height: int) -> float | None:
+        width = scene.cube_width or scene.player.width
+        candidates = [
+            surface for surface in scene.platforms
+            if width * 0.6 < surface.left - edge < width * 4
+            and width * 0.42 <= height - surface.y <= width * 1.8
+        ]
+        if not candidates:
+            return None
+        target = min(candidates, key=lambda surface: surface.left)
+        if any(
+            spike.left < target.right
+            and spike.right > target.left
+            and abs(spike.bottom - target.y) < width * 0.25
+            for spike in scene.raised_obstacles
+        ):
+            return None
+        rise = (height - target.y) / width
+        travel = self._jump_travel(width, rise)
+        landing_x = target.left + min(width, target.right - target.left) / 2
+        return min(edge, max(edge - width * 1.8, landing_x - travel))
+
+    @staticmethod
+    def _can_step_down(scene: Scene, edge: int, height: int) -> bool:
+        width = scene.cube_width or scene.player.width
+        for surface in scene.platforms:
+            drop = surface.y - height
+            gap = surface.left - edge
+            if width * 0.30 <= drop <= width * 3.5 and -4 <= gap <= width * 2.8:
+                # The observed cube falls about 0.42 cube heights over one
+                # cube width of scroll when it walks off an edge.
+                landing_x = edge + (drop * width / 0.42) ** 0.5
+                if (
+                    surface.left - width * 0.2 < landing_x < surface.right - width * 0.2
+                    and not any(
+                        spike.left < landing_x + width
+                        and spike.right > landing_x - width
+                        and abs(spike.bottom - surface.y) < width * 0.25
+                        for spike in scene.raised_obstacles
+                    )
+                ):
+                    return True
+        return False
+
+    @staticmethod
+    def _can_drop_below_spikes(scene: Scene, edge: int, height: int) -> bool:
+        width = scene.cube_width or scene.player.width
+        for spike in scene.raised_obstacles:
+            if (
+                height - width * 1.6 <= spike.bottom < height - width * 0.65
+                and 0 < spike.left - edge < width * 4.5
+            ):
+                if (
+                    scene.floor_y is not None
+                    and scene.floor_y - height > width * 0.65
+                    and scene.floor_y - spike.bottom > width * 1.55
+                ):
+                    return True
+                if any(
+                    surface.y - height > width * 0.65
+                    and surface.y - spike.bottom > width * 1.8
+                    and surface.left < edge + width * 2.7
+                    and surface.right > spike.right
+                    for surface in scene.platforms
+                ):
+                    return True
+        return False

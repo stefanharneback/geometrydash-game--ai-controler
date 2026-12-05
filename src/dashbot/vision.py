@@ -24,29 +24,92 @@ class Box:
     def center_x(self) -> float:
         return self.left + self.width / 2
 
+    @property
+    def center_y(self) -> float:
+        return self.top + self.height / 2
+
+
+@dataclass(frozen=True, slots=True)
+class Surface:
+    left: int
+    right: int
+    y: int
+
 
 @dataclass(frozen=True, slots=True)
 class Scene:
     player: Box | None
     floor_y: int | None
     obstacles: tuple[Box, ...]
+    platforms: tuple[Surface, ...] = ()
+    cube_width: float | None = None
+    raised_obstacles: tuple[Box, ...] = ()
+    flying: bool = False
+    frame_height: int = 360
+    floor_span: Surface | None = None
+    floor_hazards: tuple[Surface, ...] = ()
+
+    @property
+    def feet_y(self) -> float | None:
+        if self.player is None:
+            return None
+        if self.cube_width is None:
+            return self.player.bottom
+        return self.player.center_y + self.cube_width / 2
+
+    @property
+    def support(self) -> Surface | None:
+        if self.player is None:
+            return None
+        return min(
+            (
+                surface for surface in self.platforms
+                if surface.left < self.player.right
+                and surface.right > self.player.left
+                and abs(self.feet_y - surface.y) <= self.player.width * 0.17
+            ),
+            key=lambda surface: abs(self.feet_y - surface.y),
+            default=None,
+        )
+
+    @property
+    def landing_platform(self) -> Surface | None:
+        if self.player is None:
+            return None
+        return min(
+            (
+                surface for surface in self.platforms
+                if self.player.center_x < surface.right
+                and self.player.right > surface.left
+                and 0 <= surface.y - self.feet_y < self.player.width * 1.4
+            ),
+            key=lambda surface: surface.y,
+            default=None,
+        )
 
     @property
     def grounded(self) -> bool:
         return (
             self.player is not None
             and self.floor_y is not None
-            and abs(self.player.bottom - self.floor_y) <= self.player.width * 0.14
+            and abs(self.feet_y - self.floor_y) <= self.player.width * 0.14
+        ) or self.support is not None
+
+    @property
+    def next_obstacle(self) -> Box | None:
+        if self.player is None:
+            return None
+        return next(
+            (obstacle for obstacle in self.obstacles if obstacle.left >= self.player.center_x),
+            None,
         )
 
     @property
     def obstacle_gap(self) -> int | None:
-        if self.player is None:
+        obstacle = self.next_obstacle
+        if obstacle is None or self.player is None:
             return None
-        for obstacle in self.obstacles:
-            if obstacle.left >= self.player.center_x:
-                return obstacle.left - self.player.right
-        return None
+        return obstacle.left - self.player.right
 
 
 def menu_visible(pixels: NDArray[np.uint8]) -> bool:
@@ -64,46 +127,232 @@ def menu_visible(pixels: NDArray[np.uint8]) -> bool:
     )
 
 
+def new_best_visible(pixels: NDArray[np.uint8]) -> bool:
+    height, width = pixels.shape[:2]
+    center = pixels[round(height * 0.28):round(height * 0.46)]
+    hsv = cv2.cvtColor(center, cv2.COLOR_BGR2HSV)
+    yellow = cv2.inRange(hsv, (14, 155, 145), (39, 255, 255))
+    left = yellow[:, round(width * 0.20):round(width * 0.46)]
+    right = yellow[:, round(width * 0.485):round(width * 0.80)]
+    gap = yellow[:, round(width * 0.465):round(width * 0.48)]
+    percent = pixels[
+        round(height * 0.48):round(height * 0.59),
+        round(width * 0.415):round(width * 0.59),
+    ]
+    white = cv2.inRange(percent, (180, 180, 180), (255, 255, 255))
+    # The retry banner pairs two yellow words with a white percentage below.
+    return (
+        cv2.countNonZero(left) > left.size * 0.18
+        and cv2.countNonZero(right) > right.size * 0.18
+        and cv2.countNonZero(gap) < gap.size * 0.08
+        and cv2.countNonZero(white) > white.size * 0.15
+    )
+
+
+def level_complete_visible(pixels: NDArray[np.uint8]) -> bool:
+    height, width = pixels.shape[:2]
+    top = pixels[round(height * 0.086):round(height * 0.157)]
+    top_hsv = cv2.cvtColor(top, cv2.COLOR_BGR2HSV)
+    cyan = cv2.inRange(top_hsv, (75, 135, 140), (105, 255, 255))
+    for start, end in ((0.159, 0.200), (0.800, 0.841)):
+        corner = cyan[:, round(width * start):round(width * end)]
+        if cv2.countNonZero(corner) < corner.size * 0.6:
+            return False
+    rail = top_hsv[:, round(width * 0.216):round(width * 0.785)]
+    green_rail = cv2.inRange(rail, (34, 95, 120), (87, 255, 255))
+    if cv2.countNonZero(green_rail) < green_rail.size * 0.80:
+        return False
+    title = pixels[
+        round(height * 0.232):round(height * 0.328),
+        round(width * 0.232):round(width * 0.781),
+    ]
+    title_hsv = cv2.cvtColor(title, cv2.COLOR_BGR2HSV)
+    green_title = cv2.inRange(title_hsv, (34, 95, 120), (87, 255, 255))
+    return cv2.countNonZero(green_title) > green_title.size * 0.23
+
+
 def analyze(pixels: NDArray[np.uint8]) -> Scene:
     height, width = pixels.shape[:2]
     cube_width = width * 0.052
     white = cv2.inRange(pixels, (165, 155, 140), (255, 255, 255))
-    top, bottom = round(height * 0.62), round(height * 0.87)
-    floor_region = white[top:bottom, width // 8 : width * 7 // 8]
-    row_scores = np.count_nonzero(floor_region, axis=1)
-    floor_row = int(np.argmax(row_scores))
-    if row_scores[floor_row] < width * 0.22:
-        return Scene(None, None, ())
-    floor_y = top + floor_row
+    floor_top = round(height * 0.62)
+    span = np.ones((1, round(width * 0.43)), dtype=np.uint8)
+    floor_lines = cv2.morphologyEx(white[floor_top:], cv2.MORPH_OPEN, span)
+    floor_rows = np.flatnonzero(floor_lines.any(axis=1))
+    if not floor_rows.size:
+        # The long floor edge can take on the level's red or purple tint.
+        floor_outline = cv2.inRange(pixels[floor_top:], (96, 86, 83), (255, 255, 255))
+        floor_lines = cv2.morphologyEx(floor_outline, cv2.MORPH_OPEN, span)
+        floor_rows = np.flatnonzero(floor_lines.any(axis=1))
+    floor_y = floor_top + int(floor_rows[-1]) if floor_rows.size else None
+    floor_span = None
+    if floor_y is not None:
+        spans = runs(floor_lines[floor_y - floor_top] != 0, floor_y)
+        floor_span = max(spans, key=lambda span: span.right - span.left)
 
-    player_region = pixels[:floor_y, : round(width * 0.46)]
+    player_region = pixels[:, : round(width * 0.46)]
     player_hsv = cv2.cvtColor(player_region, cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(player_hsv, (45, 150, 128), (85, 255, 255))
+    green = cv2.inRange(player_hsv, (55, 175, 125), (67, 255, 255))
     _, _, stats, _ = cv2.connectedComponentsWithStats(green)
-    largest_area = 0
+    best_candidate = (False, 0)
     player = None
     for left, y, w, h, area in stats[1:].tolist():
+        centered = abs(left + w / 2 - width * 0.368) <= cube_width * 0.34
+        score = (centered, area)
         if (
             0.55 * cube_width <= w <= 1.65 * cube_width
             and 0.55 * cube_width <= h <= 1.65 * cube_width
+            and left + w / 2 <= width * 0.389
             and area >= cube_width**2 * 0.32
-            and area > largest_area
+            and score > best_candidate
         ):
             player = Box(left, y, w, h)
-            largest_area = area
+            best_candidate = score
+    flying = False
+    if player is None or abs(player.center_x - width * 0.368) > cube_width * 0.30:
+        ship = find_ship(green, width, cube_width)
+        if ship is not None:
+            player = ship
+            flying = True
 
-    obstacle_top = max(0, floor_y - round(cube_width * 2.4))
-    obstacle_bottom = floor_y - max(2, round(cube_width * 0.08))
-    outline = white[obstacle_top:obstacle_bottom]
-    contours, _ = cv2.findContours(outline, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     obstacles = []
-    for contour in contours:
-        left, y, w, h = cv2.boundingRect(contour)
-        if (
-            w >= cube_width * 0.28
-            and h >= cube_width * 0.24
-            and obstacle_top + y + h >= floor_y - cube_width * 0.24
-        ):
-            obstacles.append(Box(left, obstacle_top + y, w, h))
+    if floor_y is not None:
+        obstacle_top = max(0, floor_y - round(cube_width * 2.4))
+        obstacle_bottom = floor_y - max(2, round(cube_width * 0.08))
+        outline = white[obstacle_top:obstacle_bottom]
+        contours, _ = cv2.findContours(outline, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            left, y, w, h = cv2.boundingRect(contour)
+            if (
+                w >= cube_width * 0.28
+                and h >= cube_width * 0.24
+                and obstacle_top + y + h >= floor_y - cube_width * 0.24
+            ):
+                obstacles.append(Box(left, obstacle_top + y, w, h))
 
-    return Scene(player, floor_y, tuple(sorted(obstacles, key=lambda box: box.left)))
+    platforms = find_platforms(white, pixels, cube_width, player)
+    platforms = tuple(surface for surface in platforms if surface.y != floor_y)
+    raised_obstacles = find_raised_obstacles(white, pixels, platforms, cube_width)
+    landing_surfaces = (*platforms, floor_span) if floor_span is not None else platforms
+    floor_hazards = find_dark_hazards(pixels, landing_surfaces, cube_width)
+    return Scene(
+        player, floor_y, tuple(sorted(obstacles, key=lambda box: box.left)),
+        platforms, cube_width, raised_obstacles, flying, height, floor_span, floor_hazards,
+    )
+
+
+def runs(mask: NDArray[np.bool_], y: int) -> tuple[Surface, ...]:
+    bounds = np.flatnonzero(np.diff(np.r_[False, mask, False])).tolist()
+    return tuple(Surface(left, right, y) for left, right in zip(bounds[::2], bounds[1::2]))
+
+
+def find_dark_hazards(
+    pixels: NDArray[np.uint8], surfaces: tuple[Surface, ...], cube_width: float
+) -> tuple[Surface, ...]:
+    hazards = []
+    for surface in surfaces:
+        if surface.right - surface.left < cube_width * 2.6 or surface.y < cube_width * 0.4:
+            continue
+        band = pixels[
+            surface.y - round(cube_width * 0.38):surface.y - 3,
+            surface.left:surface.right,
+        ]
+        dark = (band.max(axis=2) < 60).mean(axis=0) > 0.34
+        hazards.extend(
+            Surface(surface.left + span.left, surface.left + span.right, span.y)
+            for span in runs(dark, surface.y) if span.right - span.left > cube_width * 0.12
+        )
+    return tuple(hazards)
+
+
+def find_ship(green: NDArray[np.uint8], width: int, cube_width: float) -> Box | None:
+    center = round(width * 0.368)
+    left = center - round(cube_width * 0.68)
+    right = center + round(cube_width * 0.68)
+    region = green[:, left:right]
+    join_gap = max(3, round(cube_width * 0.27))
+    kernel = np.ones((join_gap, join_gap), dtype=np.uint8)
+    connected = cv2.morphologyEx(region, cv2.MORPH_CLOSE, kernel)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(connected)
+    for x, y, w, h, area in sorted(stats[1:].tolist(), key=lambda row: -row[4]):
+        if (
+            0.83 * cube_width <= w
+            and 0.4 * cube_width <= h <= 1.4 * cube_width
+            and area >= cube_width**2 * 0.19
+            and x + w / 2 > (right - left) * 0.38
+        ):
+            return Box(left + x, y, w, h)
+    return None
+
+
+def find_platforms(
+    white: NDArray[np.uint8],
+    pixels: NDArray[np.uint8],
+    cube_width: float,
+    player: Box | None,
+) -> tuple[Surface, ...]:
+    region = white
+    if player is not None:
+        # The cube can hide the middle of a continuous platform top.
+        region = region.copy()
+        left, right = player.left - 3, player.right + 3
+        if 2 <= left < right < region.shape[1] - 2:
+            for y in range(max(0, player.top), min(region.shape[0], player.bottom + 5)):
+                if region[y, left - 2:left].all() and region[y, right:right + 2].all():
+                    region[y, left:right] = 255
+    kernel = np.ones((1, round(cube_width * 0.58)), dtype=np.uint8)
+    horizontal = cv2.morphologyEx(region, cv2.MORPH_OPEN, kernel)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(horizontal)
+    platforms: list[Surface] = []
+    for left, y, width, height, _ in sorted(stats[1:].tolist(), key=lambda row: row[1]):
+        right = left + width
+        interior = pixels[y + height + 1 : y + height + 5, left + 4 : right - 4]
+        if width < cube_width * 1.5 and (
+            not interior.size or np.median(interior.max(axis=2)) > 115
+        ):
+            continue
+        # A horizontal seam inside a solid column is covered by its top.
+        if any(
+            (
+                overlap.right > left + width * 0.7
+                and overlap.left < right - width * 0.7
+            )
+            or (
+                abs(overlap.left - left) <= 3
+                and 0 < y - overlap.y < cube_width * 0.5
+                and overlap.right - left > width * 0.5
+            )
+            for overlap in platforms
+        ):
+            continue
+        platforms.append(Surface(left, right, y))
+    return tuple(sorted(platforms, key=lambda surface: surface.right, reverse=True))
+
+
+def find_raised_obstacles(
+    white: NDArray[np.uint8],
+    pixels: NDArray[np.uint8],
+    platforms: tuple[Surface, ...],
+    cube_width: float,
+) -> tuple[Box, ...]:
+    obstacles = []
+    for surface in platforms:
+        top = max(0, surface.y - round(cube_width * 1.8))
+        end = surface.y - 3
+        if end <= top:
+            continue
+        outlines = white[top:end, surface.left:surface.right]
+        contours, _ = cv2.findContours(outlines, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            if (
+                cube_width * 0.25 <= w <= cube_width * 3
+                and cube_width * 0.24 <= h <= cube_width * 1.15
+                and w >= h * 0.62
+                and top + y + h >= surface.y - cube_width * 0.19
+            ):
+                left = surface.left + x
+                core = pixels[top + y + h // 2:top + y + h, left:left + w]
+                if (core.max(axis=2) < 100).mean() > 0.20:
+                    obstacles.append(Box(left, top + y, w, h))
+    return tuple(obstacles)
