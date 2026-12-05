@@ -1,9 +1,9 @@
 # Dashbot
 
 Dashbot is a Python project for screen-based players in the official Geometry Dash
-web demo. The current player estimates the cube's position and the gap to the
-next spike from live frames. It uses recent frames to time Space presses and
-releases. The first milestone covers the opening ground obstacles in Stereo Madness.
+web demo. The reactive player estimates the cube or ship position, platforms
+and obstacles from live frames. It uses recent frames to time Space presses
+and releases in Stereo Madness.
 
 ## Run on Windows
 
@@ -20,10 +20,15 @@ Use `--channel chrome` for Chrome. To use Playwright's bundled Chromium, run
 `--channel`. The default run is headless.
 
 Each attempt starts from the demo menu. The report includes observed landings
-and the time from frame presentation to the browser acknowledging a jump
-command. Player tracking loss ends an attempt. Use `--seconds` to change the
+and the time from frame presentation to the browser acknowledging a Space
+press. The outcome identifies the visible completion or retry screen, return
+to the start, tracking loss or time limit. Use `--seconds` to change the
 per-attempt time limit and `--report` to save JSON to a new file in an existing
-run directory.
+run directory. Pass `--evidence-dir` to save the last rendered frame of each
+attempt to that directory. Use a fresh directory within the reserved run.
+
+For a full-level evaluation, use `--attempts 5 --seconds 115`. Count attempts
+with outcome `completed` and check their saved images for **Level Complete!**.
 
 ## Code and verification
 

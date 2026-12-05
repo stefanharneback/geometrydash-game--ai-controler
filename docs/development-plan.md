@@ -9,6 +9,12 @@ The evaluation loop counts landings and reports tracking loss, restart or
 timeout. Full-level completion detection and training are planned work.
 The archived baseline is run `browser-prototype--bc58`.
 
+The reactive controller completed Stereo Madness in normal mode in run
+`first-clear--q7j4`, `finish-observation-v1/attempt-4`. The game's completion
+panel shows one attempt and a time of 1:24. This was the first verified clear
+from the level start. The evaluation loop now recognizes this panel. See the
+run manifest for comparisons across fresh attempts.
+
 ## Milestones
 
 | Order | Work | Evidence to advance |
