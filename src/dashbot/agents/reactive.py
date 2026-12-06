@@ -1,3 +1,4 @@
+from dashbot.game import Frame
 from dashbot.vision import Scene, Surface
 
 
@@ -8,6 +9,9 @@ class ReactivePlayer:
         self._previous_flight: tuple[float, float] | None = None
         self._flight_held = False
         self._previous_support: tuple[Surface, float] | None = None
+
+    def act(self, frame: Frame, scene: Scene, frame_age_ms: float, _held: bool) -> bool:
+        return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
 
     def choose_jump(self, scene: Scene, presented_ms: float, frame_age_ms: float) -> bool:
         if scene.flying and scene.player is not None:

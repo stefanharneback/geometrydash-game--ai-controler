@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 from playwright.async_api import Page, async_playwright
 
-from dashbot.game import Frame
+from dashbot.game import Frame, ObservationUnavailable
 from dashbot.vision import menu_visible
 
 DEMO_URL = "https://www.geometrydash.com/game/"
@@ -53,10 +53,10 @@ class WebGame:
         try:
             data, presented_ms = await asyncio.wait_for(self._frames.get(), timeout=timeout)
         except TimeoutError as error:
-            raise RuntimeError("The browser stopped delivering game frames.") from error
+            raise ObservationUnavailable("The browser stopped delivering game frames.") from error
         pixels = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
         if pixels is None:
-            raise RuntimeError("Could not decode a browser frame.")
+            raise ObservationUnavailable("Could not decode a browser frame.")
         return Frame(pixels, presented_ms)
 
     async def set_jump(self, held: bool) -> None:

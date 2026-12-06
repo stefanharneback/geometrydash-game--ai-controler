@@ -1,16 +1,20 @@
 from pathlib import Path
 from time import monotonic, time
+from typing import Protocol
 
 import cv2
 import numpy as np
 
-from dashbot.agents.reactive import ReactivePlayer
-from dashbot.game import Game
-from dashbot.vision import analyze, level_complete_visible, menu_visible, new_best_visible
+from dashbot.game import Frame, Game, ObservationUnavailable
+from dashbot.vision import Scene, analyze, level_complete_visible, menu_visible, new_best_visible
+
+
+class Player(Protocol):
+    def act(self, frame: Frame, scene: Scene, frame_age_ms: float, held: bool) -> bool: ...
 
 
 async def run_attempt(
-    game: Game, player: ReactivePlayer, seconds: float, evidence_file: Path | None = None
+    game: Game, player: Player, seconds: float, evidence_file: Path | None = None
 ) -> dict:
     await game.reset()
     start = monotonic()
@@ -18,17 +22,25 @@ async def run_attempt(
     last_x = None
     frames = 0
     tracked_frames = 0
+    tracked_ms = 0.0
+    last_tracked_ms = None
     jump_held = False
     pending_landing = False
     observed_airborne = False
     landed_jumps = 0
     jump_events = []
     outcome = "time_limit"
+    observation_error = None
     last_frame = None
 
     try:
         while monotonic() - start < seconds:
-            frame = await game.observe()
+            try:
+                frame = await game.observe()
+            except ObservationUnavailable as error:
+                outcome = "observation_failure"
+                observation_error = str(error)
+                break
             last_frame = frame
             frames += 1
             now = monotonic()
@@ -71,6 +83,11 @@ async def run_attempt(
                 last_seen = now
                 last_x = x
                 tracked_frames += 1
+                if last_tracked_ms is not None:
+                    elapsed = frame.presented_ms - last_tracked_ms
+                    if 0 < elapsed <= 250:
+                        tracked_ms += elapsed
+                last_tracked_ms = frame.presented_ms
                 if pending_landing:
                     if not scene.grounded:
                         observed_airborne = True
@@ -79,7 +96,7 @@ async def run_attempt(
                         jump_events[-1]["landed"] = True
                         pending_landing = False
                         observed_airborne = False
-                next_jump = player.choose_jump(scene, frame.presented_ms, frame_age_ms)
+                next_jump = player.act(frame, scene, frame_age_ms, jump_held)
 
             if next_jump != jump_held:
                 await game.set_jump(next_jump)
@@ -115,10 +132,12 @@ async def run_attempt(
         "seconds": round(duration, 3),
         "frames": frames,
         "tracked_frames": tracked_frames,
+        "tracked_seconds": round(tracked_ms / 1000, 3),
         "landed_jumps": landed_jumps,
         "frame_to_key_p95_ms": round(float(np.percentile(latencies, 95)), 2)
         if latencies
         else None,
         "jumps": jump_events,
         "evidence": str(evidence_file) if evidence_file is not None and last_frame else None,
+        "observation_error": observation_error,
     }

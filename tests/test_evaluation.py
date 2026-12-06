@@ -6,11 +6,21 @@ import numpy as np
 
 from dashbot.agents.reactive import ReactivePlayer
 from dashbot.evaluation import run_attempt
-from dashbot.game import Frame, Game
+from dashbot.game import Frame, Game, ObservationUnavailable
 from dashbot.vision import Box, Scene
 
 
 class EvaluationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_returns_a_truncation_when_the_adapter_stops_delivering_frames(self) -> None:
+        game = AsyncMock(spec=Game)
+        game.observe.side_effect = ObservationUnavailable("frame stream closed")
+
+        result = await run_attempt(game, ReactivePlayer(), seconds=10)
+
+        self.assertEqual(result["outcome"], "observation_failure")
+        self.assertEqual(result["observation_error"], "frame stream closed")
+        game.set_jump.assert_awaited_once_with(False)
+
     async def test_ignores_start_menu_during_transition_to_play(self) -> None:
         game = AsyncMock(spec=Game)
         frame = Frame(np.zeros((360, 640, 3), dtype=np.uint8), time() * 1000)

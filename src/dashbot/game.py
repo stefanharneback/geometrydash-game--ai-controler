@@ -11,6 +11,10 @@ class Frame:
     presented_ms: float
 
 
+class ObservationUnavailable(RuntimeError):
+    """The game adapter cannot supply another usable frame."""
+
+
 class Game(Protocol):
     async def reset(self) -> None: ...
 
