@@ -7,11 +7,10 @@ import cv2
 import numpy as np
 from playwright.async_api import Page, async_playwright
 
-from dashbot.game import Frame, ObservationUnavailable
+from dashbot.game import VIEWPORT, Frame, ObservationUnavailable
 from dashbot.vision import menu_visible
 
 DEMO_URL = "https://www.geometrydash.com/game/"
-VIEWPORT = {"width": 640, "height": 360}
 
 
 class WebGame:

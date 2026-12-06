@@ -23,9 +23,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install using the verified runtime versions
         if: matrix.python == '3.13'
-        run: python -m pip install -c requirements/windows-py313.txt .
+        run: python -m pip install -c requirements/windows-py313.txt '.[windows]'
       - name: Install using the supported dependency ranges
         if: matrix.python == '3.11'
-        run: python -m pip install .
+        run: python -m pip install '.[windows]'
       - run: python -m pip check
       - run: python -m unittest discover -s tests -v

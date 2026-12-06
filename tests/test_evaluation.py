@@ -11,6 +11,17 @@ from dashbot.vision import Box, Scene
 
 
 class EvaluationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_returns_a_failed_attempt_when_reset_loses_the_window(self) -> None:
+        game = AsyncMock(spec=Game)
+        game.reset.side_effect = ObservationUnavailable("game window lost focus")
+
+        result = await run_attempt(game, ReactivePlayer(), seconds=10)
+
+        self.assertEqual(result["outcome"], "observation_failure")
+        self.assertEqual(result["observation_error"], "game window lost focus")
+        game.observe.assert_not_awaited()
+        game.set_jump.assert_awaited_once_with(False)
+
     async def test_returns_a_truncation_when_the_adapter_stops_delivering_frames(self) -> None:
         game = AsyncMock(spec=Game)
         game.observe.side_effect = ObservationUnavailable("frame stream closed")

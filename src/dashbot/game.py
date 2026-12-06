@@ -4,6 +4,8 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+VIEWPORT = {"width": 640, "height": 360}
+
 
 @dataclass(frozen=True, slots=True)
 class Frame:

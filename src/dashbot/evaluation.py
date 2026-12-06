@@ -16,7 +16,6 @@ class Player(Protocol):
 async def run_attempt(
     game: Game, player: Player, seconds: float, evidence_file: Path | None = None
 ) -> dict:
-    await game.reset()
     start = monotonic()
     last_seen = None
     last_x = None
@@ -34,13 +33,10 @@ async def run_attempt(
     last_frame = None
 
     try:
+        await game.reset()
+        start = monotonic()
         while monotonic() - start < seconds:
-            try:
-                frame = await game.observe()
-            except ObservationUnavailable as error:
-                outcome = "observation_failure"
-                observation_error = str(error)
-                break
+            frame = await game.observe()
             last_frame = frame
             frames += 1
             now = monotonic()
@@ -115,6 +111,9 @@ async def run_attempt(
                             "landed": False,
                         }
                     )
+    except ObservationUnavailable as error:
+        outcome = "observation_failure"
+        observation_error = str(error)
     finally:
         await game.set_jump(False)
 

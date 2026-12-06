@@ -61,3 +61,20 @@ The trained checkpoints cleared zero of 15 attempts. The reactive reference
 cleared all five fresh attempts through the same evaluation loop. The run
 retains the per-attempt outcomes, progress images, training logs and weights
 so later experiments can use the same comparison.
+
+## Windows adapter verification
+
+Run `windows-adapter--w8g4` exercised native capture and ordinary keyboard
+input in a VMware Windows 11 guest. The synthetic OpenGL window used Mesa
+llvmpipe. With rendering in a separate process, the adapter delivered 28.33
+distinct observations per second and all 25 Space round trips. The 95th
+percentile from rendering to receipt of Space was 50.8 milliseconds.
+
+The browser reference cleared one of three full attempts in the same guest.
+The standard and headless OpenCV packages gave identical scene, outcome and
+action results on 1,005 stored frames.
+
+The next live calibration is Stereo Madness in the installed Steam game.
+Record the Steam build, capture settings and a result frame. Use Back on
+Track and Polargeist to test transfer once the shared evaluator recognizes the
+Steam game reliably.

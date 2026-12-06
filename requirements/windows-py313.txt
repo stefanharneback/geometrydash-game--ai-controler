@@ -1,5 +1,6 @@
-# Runtime versions from the verified Windows x64 opening-obstacle run.
+# Windows x64 Python 3.13 versions for capture and regression tests.
 greenlet==3.5.6
 numpy==2.5.5
-opencv-python-headless==5.1.0.95
+opencv-python==5.1.0.95
 playwright==1.65.2
+windows-capture==2.0.1

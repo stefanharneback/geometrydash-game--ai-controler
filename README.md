@@ -30,6 +30,30 @@ attempt to that directory. Use a fresh directory within the reserved run.
 For a full-level evaluation, use `--attempts 5 --seconds 115`. Count attempts
 with outcome `completed` and check their saved images for **Level Complete!**.
 
+## Try the Steam adapter on Windows
+
+Install the Windows extra in the checkout environment. Older Windows
+environments that contain `opencv-python-headless` need that package removed
+before installation because the Windows capture dependency uses `opencv-python`.
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install -e '.[windows]'
+```
+
+In the installed Steam game, use a windowed 16:9 size and start the chosen
+level in normal mode. Configure Space for jumping and R for restarting.
+Switch back to the game window when Dashbot prompts for focus.
+
+```powershell
+& .\.venv\Scripts\dashbot.exe --backend steam --attempts 1 --seconds 115
+```
+
+The adapter captures the game window and crops its client area to the shared
+640 × 360 viewport. The timing report uses receipt of the Windows capture
+callback as the frame timestamp. The VMware test exercised capture, restart
+input and Space delivery with a synthetic OpenGL window. The first live
+Steam attempt is the next calibration for gameplay vision and result screens.
+
 ## Train the learning player
 
 Install the optional learning dependencies in the checkout environment. The

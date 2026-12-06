@@ -17,7 +17,7 @@ GitHub Actions runs the synthetic suite on pushes and supports manual
 dispatch. The Windows matrix checks the declared minimum Python 3.11 and
 the recorded Python 3.13 runtime dependencies. To reproduce the latter in a
 Windows x64 Python 3.13 environment, install with
-`python -m pip install -c requirements/windows-py313.txt -e .`.
+`python -m pip install -c requirements/windows-py313.txt -e '.[windows]'`.
 When updating these pins, run the tests and compare the affected live behavior
 with the saved baseline. [Test workflow](.github/workflows/test.yml)
 
