@@ -15,21 +15,46 @@ from dashbot.evaluation import run_attempt
 
 async def run(args: argparse.Namespace) -> dict:
     attempts = []
+    training = None
+    network = None
+    controller = "reactive"
+    if args.model is not None or args.train_dir is not None:
+        try:
+            import torch
+            from dashbot.agents.learning import LearningPlayer, load_checkpoint
+            from dashbot.training import train
+        except ModuleNotFoundError as error:
+            raise RuntimeError("Install the Dashbot learning extra to use PyTorch.") from error
+        torch.set_num_threads(1)
+        controller = "learning"
+        if args.model is not None:
+            network = load_checkpoint(args.model)
     async with open_web_game(channel=args.channel, headed=args.headed) as game:
-        for index in range(1, args.attempts + 1):
-            evidence_file = (
-                args.evidence_dir / f"attempt-{index}.png"
-                if args.evidence_dir is not None else None
+        if args.train_dir is not None:
+            attempts, training = await train(
+                game, args.train_dir, attempts=args.attempts, seconds=args.seconds,
+                budget_seconds=args.training_budget_seconds, seed=args.seed,
+                evidence_dir=args.evidence_dir,
             )
-            attempts.append(
-                await run_attempt(game, ReactivePlayer(), args.seconds, evidence_file)
-            )
+        else:
+            for index in range(1, args.attempts + 1):
+                evidence_file = (
+                    args.evidence_dir / f"attempt-{index}.png"
+                    if args.evidence_dir is not None else None
+                )
+                player = LearningPlayer(network) if network is not None else ReactivePlayer()
+                attempts.append(await run_attempt(game, player, args.seconds, evidence_file))
+                if network is not None:
+                    attempts[-1]["decisions"] = player.decision_count
 
     return {
         "game_url": DEMO_URL,
         "viewport": VIEWPORT,
         "channel": args.channel or "chromium",
         "headed": args.headed,
+        "controller": controller,
+        "checkpoint": str(args.model) if args.model is not None else None,
+        "training": training,
         "attempts": attempts,
     }
 
@@ -44,11 +69,25 @@ def main() -> int:
     parser.add_argument(
         "--evidence-dir", type=Path, help="Save the final frame of each attempt to this directory."
     )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--model", type=Path, help="Evaluate a frozen learning checkpoint.")
+    mode.add_argument("--train-dir", type=Path, help="Train into an existing empty run directory.")
+    parser.add_argument("--seed", type=int, default=2026, help="Random seed for training.")
+    parser.add_argument("--training-budget-seconds", type=float, default=1800)
     args = parser.parse_args()
     if args.attempts < 1:
         parser.error("--attempts must be at least 1")
     if not math.isfinite(args.seconds) or args.seconds <= 0:
         parser.error("--seconds must be a positive finite number")
+    if args.model is not None and not args.model.is_file():
+        parser.error("--model must point to a checkpoint file")
+    if args.train_dir is not None:
+        if not args.train_dir.is_dir() or any(args.train_dir.iterdir()):
+            parser.error("--train-dir must be an existing empty directory")
+        if not 0 <= args.seed < 2**32:
+            parser.error("--seed must be between 0 and 4294967295")
+        if not math.isfinite(args.training_budget_seconds) or args.training_budget_seconds <= 0:
+            parser.error("--training-budget-seconds must be a positive finite number")
     if args.report is not None:
         if args.report.exists():
             parser.error("--report must point to a new file")

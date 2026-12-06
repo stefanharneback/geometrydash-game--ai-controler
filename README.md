@@ -30,6 +30,41 @@ attempt to that directory. Use a fresh directory within the reserved run.
 For a full-level evaluation, use `--attempts 5 --seconds 115`. Count attempts
 with outcome `completed` and check their saved images for **Level Complete!**.
 
+## Train the learning player
+
+Install the optional learning dependencies in the checkout environment. The
+Windows Python 3.13 experiment used PyTorch 2.12.1 on the CPU.
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.12.1+cpu'
+& .\.venv\Scripts\python.exe -m pip install -e '.[learning]'
+```
+
+Use the reserved run directory as `$runDir`. Create fresh directories for
+training and for the final frames of the two frozen evaluations.
+
+```powershell
+$trainingDir = Join-Path $runDir 'training'
+$initialEvidence = Join-Path $runDir 'initial-evidence'
+$trainedEvidence = Join-Path $runDir 'trained-evidence'
+New-Item -ItemType Directory -Path $trainingDir, $initialEvidence, $trainedEvidence
+& .\.venv\Scripts\dashbot.exe --channel msedge --attempts 60 --seconds 115 --seed 2026 --training-budget-seconds 1800 --train-dir $trainingDir --report (Join-Path $runDir 'training.json')
+& .\.venv\Scripts\dashbot.exe --channel msedge --attempts 5 --seconds 115 --model (Join-Path $trainingDir 'initial.pt') --report (Join-Path $runDir 'initial.json') --evidence-dir $initialEvidence
+& .\.venv\Scripts\dashbot.exe --channel msedge --attempts 5 --seconds 115 --model (Join-Path $trainingDir 'trained.pt') --report (Join-Path $runDir 'trained.json') --evidence-dir $trainedEvidence
+```
+
+The Deep Q-Network (DQN) sees grayscale frame history and the current state
+of Space. It learns from its own attempts. Weights update between attempts
+so the game can keep running during decisions. Tracked gameplay time gives a
+small survival reward. Confirmed retries incur a penalty and the completion
+panel gives a bonus. The training log records decisions, rewards, elapsed
+time, outcomes, optimizer steps and mean loss per attempt. Training saves
+the initial weights, weights every 20 attempts and the final weights.
+
+Both evaluation commands load frozen weights and use the same end conditions
+as the reactive player. Compare clears out of all attempts and check the
+saved results for progress. Tracked seconds measure observation time in play.
+
 ## Code and verification
 
 - `envs/web.py` opens the demo, streams the rendered page, and sends keys.

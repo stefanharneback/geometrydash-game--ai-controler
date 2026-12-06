@@ -39,6 +39,12 @@ Validate any progress estimate against visible landmarks before using its
 increase as a training reward. For platformer levels, use ordered objectives
 where horizontal movement can reverse.
 
+The first learning baseline uses tracked gameplay duration as a survival
+reward for the continuously scrolling demo. Count intervals between accepted
+observations up to 250 milliseconds. Compare the duration against the
+percentage on retry panels before interpreting it as progress. Use the
+visible result to confirm a clear and distinguish it from training reward.
+
 ## Evaluation
 
 Record game target, build or demo date, display size, browser version, source

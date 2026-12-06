@@ -12,8 +12,9 @@ The archived baseline is run `browser-prototype--bc58`.
 The reactive controller completed Stereo Madness in normal mode in run
 `first-clear--q7j4`, `finish-observation-v1/attempt-4`. The game's completion
 panel shows one attempt and a time of 1:24. This was the first verified clear
-from the level start. The evaluation loop now recognizes this panel. See the
-run manifest for comparisons across fresh attempts.
+from the level start. The evaluation loop recognizes the completion panel.
+The final reactive controller cleared all five fresh attempts in
+`first-clear--q7j4/full-evaluation-v1`.
 
 ## Milestones
 
@@ -32,10 +33,11 @@ drawing conclusions from small differences.
 
 ## Next development change
 
-Start with episode outcomes. A loss of the cube can mean a crash, an animation,
-a form change or a missed detection. Label representative sequences and test the
-transition from play to result to fresh attempt. This gives both controllers a
-usable definition of success before tuning another jump.
+The learning controller now uses the same episode outcomes as the reactive
+controller. It updates a small Deep Q-Network between attempts and saves
+frozen checkpoints. Compare the starting and trained checkpoints within
+each seed using the same real-time game settings. Check the retry screenshots
+alongside tracked duration and clear count before making a learning claim.
 
 After the learner produces checkpoints, add training curves and aligned
 evaluation clips. The Windows adapter can proceed independently once the

@@ -13,6 +13,9 @@ dependencies = [
     "playwright>=1.59,<2",
 ]
 
+[project.optional-dependencies]
+learning = ["torch>=2.12,<3"]
+
 [project.scripts]
 dashbot = "dashbot.cli:main"
 
