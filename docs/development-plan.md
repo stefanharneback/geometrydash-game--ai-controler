@@ -43,3 +43,21 @@ After the learner produces checkpoints, add training curves and aligned
 evaluation clips. The Windows adapter can proceed independently once the
 episode signals are stable. Update milestone status alongside the change and
 cite the run that meets its acceptance criteria.
+
+## First learning benchmark
+
+Run `learning-baseline--l6d2/benchmark-v1` trained three independent models
+for 60 attempts each. Each starting and trained checkpoint played five
+fresh attempts with frozen weights. The percentages below come from the
+game's saved retry screens.
+
+| Random seed | Best before training | Best after training |
+| --- | --- | --- |
+| 2026 | 1% | 5% |
+| 2027 | 1% | 1% |
+| 2028 | 2% | 3% |
+
+The trained checkpoints cleared zero of 15 attempts. The reactive reference
+cleared all five fresh attempts through the same evaluation loop. The run
+retains the per-attempt outcomes, progress images, training logs and weights
+so later experiments can use the same comparison.
