@@ -3,7 +3,7 @@
 ## Develop and verify
 
 Check `git status --short --branch` and inspect the relevant code before
-editing. Use a short-lived topic branch for work intended for review.
+editing. Use a short-lived topic branch when a change needs its own checkout.
 Install the package in the checkout environment as described in the [README](README.md).
 
 Run the unit suite and dependency check from the repository root.
@@ -13,7 +13,7 @@ Run the unit suite and dependency check from the repository root.
 & .\.venv\Scripts\python.exe -m pip check
 ```
 
-GitHub Actions runs the synthetic suite on pull requests and supports manual
+GitHub Actions runs the synthetic suite on pushes and supports manual
 dispatch. The Windows matrix checks the declared minimum Python 3.11 and
 the recorded Python 3.13 runtime dependencies. To reproduce the latter in a
 Windows x64 Python 3.13 environment, install with
@@ -45,8 +45,8 @@ artifact hashes with the run. Synthetic test cases belong under `tests/`.
 3. Before an authorized push, check `git status --short --branch` and the
    configured remote destination. Fetch the target branch and inspect the
    outgoing commits, for example `git log --oneline origin/main..HEAD`.
-   Publish a new topic branch with `git push -u origin HEAD`.
-4. Describe the behavior, tests run and remaining limitations in the pull
-   request. Reference the run ID for live results. If the remote has advanced,
-   reconcile its changes locally and rerun affected checks before retrying.
-   Preserve shared history and merge according to the repository's settings.
+4. Advance `main` to the tested commits when they are ready to sync. Use
+   `git merge --ff-only <branch>` where the histories allow it, then use a
+   regular push. If the remote has advanced, reconcile its changes locally
+   and rerun affected checks before retrying. Record test outcomes and run IDs
+   alongside the change.
