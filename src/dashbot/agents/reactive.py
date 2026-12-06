@@ -76,7 +76,7 @@ class ReactivePlayer:
                 or self._can_walk_off(scene, platform.right, platform.y)
             ):
                 if platform.right - platform.left >= width * 2.45:
-                    takeoff = self._rising_takeoff(scene, platform.right, platform.y)
+                    takeoff = self._platform_takeoff(scene, platform.right, platform.y)
                 if takeoff is None:
                     gaps.append(round(platform.right - scene.player.center_x))
             gap = min(gaps, default=None)
@@ -97,17 +97,22 @@ class ReactivePlayer:
             return False
 
         lead = scene.player.width * 1.5
+        frame_age = min(60, max(0, frame_age_ms))
+        interval = 0.0
+        speed = 0.0
         if self._previous_gap is not None:
             previous_gap, previous_ms = self._previous_gap
-            interval = presented_ms - previous_ms
-            if 0 < interval <= 150 and gap < previous_gap:
-                # Project the closing gap through image delivery and key dispatch.
-                speed = (previous_gap - gap) / interval
-                dispatch_ms = 35 + min(60, max(0, frame_age_ms))
-                lead = min(
-                    scene.player.width * 1.8,
-                    max(scene.player.width * 1.25, scene.player.width + speed * dispatch_ms),
-                )
+            elapsed = presented_ms - previous_ms
+            if 0 < elapsed <= 150:
+                interval = elapsed
+                if gap < previous_gap:
+                    # Project the closing gap through image delivery and key dispatch.
+                    speed = (previous_gap - gap) / interval
+                    dispatch_ms = 35 + frame_age
+                    lead = min(
+                        scene.player.width * 1.8,
+                        max(scene.player.width * 1.25, scene.player.width + speed * dispatch_ms),
+                    )
         self._previous_gap = (gap, presented_ms)
         if scene.grounded:
             width = scene.cube_width or scene.player.width
@@ -117,8 +122,15 @@ class ReactivePlayer:
                 and spike.height < width * 1.15
                 for spike in (*scene.obstacles, *scene.raised_obstacles)
             ):
-                # Preserve the descending half of the jump for the last spike.
-                lead -= width * 0.48
+                # Aim for the narrow takeoff window between the first and last spike.
+                if interval > 0:
+                    speed = min(width * 0.018, max(width * 0.0115, speed))
+                    lead = min(
+                        width * 0.32 + speed * (24 + frame_age + min(33, interval)),
+                        width * 1.10 + speed * max(0, frame_age - 18),
+                    )
+                else:
+                    lead -= width * 0.48
         if landing_on_floor and platform is None:
             lead += min(scene.player.width * 1.6, clearance * 0.65)
         if clearance is not None and abs(clearance) < scene.player.width * 0.18:
@@ -241,13 +253,23 @@ class ReactivePlayer:
                 return True
         return False
 
-    def _rising_takeoff(self, scene: Scene, edge: int, height: int) -> float | None:
+    def _platform_takeoff(self, scene: Scene, edge: int, height: int) -> float | None:
         width = scene.cube_width or scene.player.width
-        candidates = [
-            surface for surface in scene.platforms
-            if width * 0.6 < surface.left - edge < width * 4
-            and width * 0.42 <= height - surface.y <= width * 1.8
-        ]
+        candidates = []
+        for surface in scene.platforms:
+            gap = (surface.left - edge) / width
+            rise = (height - surface.y) / width
+            if not 0.6 < gap < 4.25:
+                continue
+            if 0.42 <= rise <= 2.1 or (
+                abs(rise) < 0.2
+                and any(
+                    edge <= spike.left < surface.left
+                    and abs(spike.bottom - height) < width * 0.25
+                    for spike in scene.raised_obstacles
+                )
+            ):
+                candidates.append(surface)
         if not candidates:
             return None
         target = min(candidates, key=lambda surface: surface.left)
@@ -261,7 +283,8 @@ class ReactivePlayer:
         rise = (height - target.y) / width
         travel = self._jump_travel(width, rise)
         landing_x = target.left + min(width, target.right - target.left) / 2
-        return min(edge, max(edge - width * 1.8, landing_x - travel))
+        latest_takeoff = edge - width * 0.35 if abs(rise) < 0.2 else edge
+        return min(latest_takeoff, max(edge - width * 1.8, landing_x - travel))
 
     @staticmethod
     def _can_step_down(scene: Scene, edge: int, height: int) -> bool:

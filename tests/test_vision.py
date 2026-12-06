@@ -55,6 +55,28 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(scene.floor_y, 264)
         self.assertEqual(scene.support.right, 601)
 
+    def test_bright_green_particles_do_not_join_stepped_platforms(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.circle(pixels, (254, 270), 21, (198, 255, 146), -1)
+        for left, top, right in ((170, 256, 250), (270, 274, 365)):
+            cv2.rectangle(pixels, (left, top), (right, 359), (44, 32, 30), -1)
+            cv2.rectangle(pixels, (left, top), (right, 359), (255, 214, 255), 1)
+        cv2.rectangle(pixels, (220, 223), (250, 254), (0, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.support.y, 256)
+        self.assertTrue(any(surface.left == 270 and surface.y == 274 for surface in scene.platforms))
+
+    def test_keeps_a_green_tinted_platform_outline(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.rectangle(pixels, (270, 180), (303, 212), (44, 32, 30), -1)
+        cv2.rectangle(pixels, (270, 180), (303, 212), (194, 240, 222), 1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(any(surface.left == 270 and surface.y == 180 for surface in scene.platforms))
+
     def test_detects_a_tinted_floor_line(self) -> None:
         pixels = np.full((360, 640, 3), (35, 7, 180), dtype=np.uint8)
         cv2.line(pixels, (0, 259), (639, 259), (136, 112, 250), 1)

@@ -74,6 +74,23 @@ The browser reference cleared one of three full attempts in the same guest.
 The standard and headless OpenCV packages gave identical scene, outcome and
 action results on 1,005 stored frames.
 
+## Browser demo stability in VMware
+
+Run `web-stability--k4p8` compared five fresh normal-mode attempts per
+revision in Microsoft Edge at 640 × 360 pixels with a 115-second attempt
+limit. The percentages come from saved game panels.
+
+| Evaluation | Results | Clears | Frame to input acknowledgement, 95th percentile |
+| --- | --- | --- | --- |
+| Baseline (`9a3c947`) | 100%, 56%, 63%, 63%, 56% | 1 of 5 | 62.69 ms (437 presses) |
+| Updated reactive player | 100%, 100%, 100%, 100%, 100% | 5 of 5 | 54.21 ms (678 presses) |
+
+The update filters bright particles out of platform outlines, accounts for
+frame spacing near wide spike groups and estimates takeoff from the
+landing surface. The run retains the final frames, input traces and reports.
+Five opening checks through the command line each reached the ten-second
+limit with four or five observed landings.
+
 The next live calibration is Stereo Madness in the installed Steam game.
 Record the Steam build, capture settings and a result frame. Use Back on
 Track and Polargeist to test transfer once the shared evaluator recognizes the

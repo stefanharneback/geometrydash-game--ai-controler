@@ -175,6 +175,11 @@ def analyze(pixels: NDArray[np.uint8]) -> Scene:
     height, width = pixels.shape[:2]
     cube_width = width * 0.052
     white = cv2.inRange(pixels, (165, 155, 140), (255, 255, 255))
+    # Bright blue-green particles can join the outlines of nearby platforms.
+    blue, green_channel, red = cv2.split(pixels)
+    green_excess = cv2.subtract(green_channel, cv2.max(blue, red))
+    blue_excess = cv2.subtract(blue, red)
+    white[(green_excess >= 16) & (blue_excess >= 28)] = 0
     floor_top = round(height * 0.62)
     span = np.ones((1, round(width * 0.43)), dtype=np.uint8)
     floor_lines = cv2.morphologyEx(white[floor_top:], cv2.MORPH_OPEN, span)

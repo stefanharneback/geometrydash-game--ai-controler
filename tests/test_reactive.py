@@ -67,6 +67,24 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertFalse(player.choose_jump(far, 0, 0))
         self.assertTrue(player.choose_jump(close, 33, 0))
 
+    def test_jumps_for_a_wide_spike_group_when_frames_arrive_further_apart(self) -> None:
+        cube = Box(112, 236, 31, 32)
+        far = Scene(cube, 268, (Box(cube.right + 41, 241, 90, 27),), cube_width=33.28)
+        close = Scene(cube, 268, (Box(cube.right + 26, 241, 90, 27),), cube_width=33.28)
+        player = ReactivePlayer()
+
+        self.assertFalse(player.choose_jump(far, 0, 12))
+        self.assertTrue(player.choose_jump(close, 50, 0))
+
+    def test_jumps_before_a_late_next_frame_for_a_wide_spike_group(self) -> None:
+        cube = Box(112, 236, 31, 32)
+        far = Scene(cube, 268, (Box(cube.right + 50, 241, 90, 27),), cube_width=33.28)
+        close = Scene(cube, 268, (Box(cube.right + 36, 241, 90, 27),), cube_width=33.28)
+        player = ReactivePlayer()
+
+        self.assertFalse(player.choose_jump(far, 0, 2))
+        self.assertTrue(player.choose_jump(close, 33.3, 4))
+
     def test_jumps_over_a_low_platform_when_floor_tracking_is_unavailable(self) -> None:
         cube = Box(112, 236, 32, 32)
         surfaces = (Surface(30, 390, 268), Surface(174, 260, 236))
@@ -81,6 +99,30 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(player.choose_jump(far, 0, 0))
         self.assertTrue(player.choose_jump(close, 33, 0))
+
+    def test_jumps_early_to_reach_a_platform_near_the_apex(self) -> None:
+        cube = Box(112, 200, 32, 32)
+        player = ReactivePlayer()
+        far = Scene(cube, None, (), (Surface(92, 193, 232), Surface(227, 260, 167)))
+        close = Scene(cube, None, (), (Surface(81, 182, 232), Surface(216, 249, 167)))
+
+        self.assertFalse(player.choose_jump(far, 0, 0))
+        self.assertTrue(player.choose_jump(close, 33, 0))
+
+    def test_jumps_near_the_edge_to_reach_a_level_surface_beyond_a_spike(self) -> None:
+        cube = Box(112, 160, 32, 32)
+        player = ReactivePlayer()
+        far = Scene(
+            cube, None, (), (Surface(38, 173, 192), Surface(308, 342, 192)),
+            raised_obstacles=(Box(225, 159, 29, 28),),
+        )
+        close = Scene(
+            cube, None, (), (Surface(7, 142, 192), Surface(277, 311, 192)),
+            raised_obstacles=(Box(194, 159, 29, 28),),
+        )
+
+        self.assertFalse(player.choose_jump(far, 0, 0))
+        self.assertTrue(player.choose_jump(close, 66, 0))
 
     def test_steps_off_edge_to_a_reachable_lower_platform(self) -> None:
         cube = Box(112, 200, 32, 32)
