@@ -32,27 +32,37 @@ with outcome `completed` and check their saved images for **Level Complete!**.
 
 ## Try the Steam adapter on Windows
 
-Install the Windows extra in the checkout environment. Older Windows
-environments that contain `opencv-python-headless` need that package removed
-before installation because the Windows capture dependency uses `opencv-python`.
+On a new Windows host, clone `main` and create the virtual environment in
+that checkout. Use 64-bit Python 3.13 for the dependency versions tested by
+the Windows workflow.
 
 ```powershell
-& .\.venv\Scripts\python.exe -m pip install -e '.[windows]'
+python -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -c requirements/windows-py313.txt -e '.[windows]'
+& .\.venv\Scripts\python.exe -m pip check
+& .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-In the installed Steam game, use a windowed 16:9 size and start the chosen
-level in normal mode. Configure Space for jumping and R for restarting.
-Switch back to the game window when Dashbot prompts for focus.
+Steam and Dashbot run in the same interactive Windows session. In Geometry
+Dash, use a windowed 16:9 size and start Stereo Madness in normal mode. Verify
+that Space jumps and R restarts the level. Keep the game in the foreground
+when Dashbot starts the attempt.
 
 ```powershell
-& .\.venv\Scripts\dashbot.exe --backend steam --attempts 1 --seconds 115
+& .\.venv\Scripts\dashbot.exe --backend steam --attempts 1 --seconds 10
 ```
 
 The adapter captures the game window and crops its client area to the shared
-640 × 360 viewport. The timing report uses receipt of the Windows capture
-callback as the frame timestamp. The VMware test exercised capture, restart
-input and Space delivery with a synthetic OpenGL window. The first live
-Steam attempt is the next calibration for gameplay vision and result screens.
+640 × 360 viewport. The input timing measures elapsed time from the Windows
+capture callback through Windows accepting the key event. Check frame
+delivery, avatar tracking and a visible jump in the short attempt before
+evaluating full levels. See the [development plan](docs/development-plan.md)
+for the live VMware measurements and remaining Steam checks.
+
+Run reports, captured frames and trained checkpoints live in external run
+storage. Bring the relevant run folders and their manifests when comparing
+old results. A frozen learning evaluation needs the checkpoint passed to
+`--model`.
 
 ## Train the learning player
 
@@ -93,8 +103,8 @@ saved results for progress. Tracked seconds measure observation time in play.
 
 - `envs/web.py` opens the demo, streams the rendered page, and sends keys.
 - `vision.py` estimates the player, floor, and obstacles from pixels.
-- `agents/reactive.py` decides when to jump. The `Game` protocol in `game.py`
-  is the adapter boundary for a future learning player.
+- `agents/reactive.py` decides when to jump. Both players use the `Game`
+  protocol in `game.py` to interact with the adapters.
 - `evaluation.py` runs attempts and records observations and actions.
 
 Run the local tests with the virtual environment's Python.

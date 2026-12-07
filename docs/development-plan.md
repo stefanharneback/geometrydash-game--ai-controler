@@ -91,7 +91,23 @@ landing surface. The run retains the final frames, input traces and reports.
 Five opening checks through the command line each reached the ten-second
 limit with four or five observed landings.
 
-The next live calibration is Stereo Madness in the installed Steam game.
-Record the Steam build, capture settings and a result frame. Use Back on
-Track and Polargeist to test transfer once the shared evaluator recognizes the
-Steam game reliably.
+## Installed Steam pilot and host verification
+
+Run `steam-background--s3h7` started Stereo Madness in normal mode using
+Steam build `26002420` in a Windows 11 VMware guest. With the game in the
+background, capture delivered about one frame per second when the window was
+covered, partly visible and fully visible at a smaller size. The foreground
+sample briefly delivered about 26 frames per second before returning to
+one per second. Targeted Space messages reached the Windows queue. The
+captures yielded no confirmed background jump.
+
+On the Windows host, first repeat the short web opening check, then measure
+frame delivery, restart and visible jump response in Steam with the game in
+the foreground. Record the Steam build, capture settings and result frame.
+The avatar in the guest pilot had a lime hue around 45–46 on the OpenCV scale.
+The current detector expects 55–67, so use the host frames to verify and
+calibrate tracking. Keep the pilot's capture scripts and manifest with the
+other run evidence. Measure capture cadence independently of the player
+detector when comparing the two machines. Use Back on Track and Polargeist
+to test transfer once the shared evaluator recognizes Steam gameplay and
+results reliably.
