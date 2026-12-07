@@ -1,5 +1,11 @@
 # Contributing
 
+## Agent instructions
+
+Open the repository root in your coding agent. [AGENTS.md](AGENTS.md)
+contains the project instructions. [CLAUDE.md](CLAUDE.md) imports them for
+Claude Code. Set up personal agent settings and sign-ins on each machine.
+
 ## Develop and verify
 
 Check `git status --short --branch` and inspect the relevant code before
@@ -20,6 +26,9 @@ Windows x64 Python 3.13 environment, install with
 `python -m pip install -c requirements/windows-py313.txt -e '.[windows]'`.
 When updating these pins, run the tests and compare the affected live behavior
 with the saved baseline. [Test workflow](.github/workflows/test.yml)
+
+To run the learning tests, install the optional dependencies described in
+[Train the learning player](README.md#train-the-learning-player).
 
 For changes to capture, timing, input or outcome detection, also run the demo
 against the affected scenario. Use `--channel msedge --attempts 5` for the

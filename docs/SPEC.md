@@ -26,15 +26,17 @@ engine state and expert demonstrations fall outside this comparison.
 
 ## Shared interface and episode signals
 
-The existing adapter starts an attempt, delivers the latest image with its
-presentation timestamp and sets the held/released state of the jump key. The
-game continues moving during inference. Record which observation prompted an
-action and when the adapter acknowledged it. [Game interface](../src/dashbot/game.py)
+The adapter starts an attempt, delivers the latest timestamped image and sets
+the held/released state of the jump key. The web adapter uses the browser's
+presentation timestamp. The Windows adapter timestamps frames on receipt of
+the capture callback. The game continues moving during inference. Record
+which observation prompted an action and when the adapter acknowledged it.
+[Game interface](../src/dashbot/game.py)
 
-The next implementation should distinguish a confirmed crash or restart, a
-confirmed clear, a time limit and an observation failure. End the episode on
-a confirmed crash or clear. Truncate an interrupted or timed-out episode and
-keep its reason. Reset held controls and observation history between attempts.
+Distinguish a confirmed crash or restart, a confirmed clear, a time limit and
+an observation failure. End the episode on a confirmed crash or clear.
+Truncate an interrupted or timed-out episode and keep its reason. Reset held
+controls and observation history between attempts.
 Validate any progress estimate against visible landmarks before using its
 increase as a training reward. For platformer levels, use ordered objectives
 where horizontal movement can reverse.
@@ -47,9 +49,10 @@ visible result to confirm a clear and distinguish it from training reward.
 
 ## Evaluation
 
-Record game target, build or demo date, display size, browser version, source
-revision, controller or checkpoint, attempt count and time limit. Use the same
-conditions for a comparison. Report clear rate, furthest verified progress,
-and frame presentation to input acknowledgement latency with its sample count.
+Record game target, build or demo date, display size, browser version for web
+runs, source revision, controller or checkpoint, attempt count and time limit.
+Use the same conditions for a comparison. Report clear rate, furthest verified
+progress, and frame-to-input acknowledgement latency with its timestamp source
+and sample count.
 Use separate evaluations for trained levels and previously unseen levels.
 Keep the historical opening-obstacle test as a regression check.

@@ -7,3 +7,9 @@ dist/
 .ruff_cache/
 .coverage
 .runs/
+*.pt
+attempt-*.png
+training.jsonl
+
+/CLAUDE.local.md
+/.claude/settings.local.json
