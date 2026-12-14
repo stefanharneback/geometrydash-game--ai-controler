@@ -307,3 +307,64 @@ class VisionTests(unittest.TestCase):
         self.assertAlmostEqual(scene.jump_pads[0].center_x, 303, delta=2)
         self.assertEqual(len(scene.gravity_portals), 1)
         self.assertEqual(scene.gravity_portals[0].kind, "gravity_up")
+
+    def test_keeps_lower_floating_platform_under_overhead_hanging_block(self) -> None:
+        pixels = np.full((360, 640, 3), (160, 0, 160), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (250, 266), (0, 245, 0), -1)
+        for top, bottom in ((41, 75), (178, 195)):
+            cv2.rectangle(pixels, (360, top), (428, bottom), (20, 10, 20), -1)
+            cv2.rectangle(pixels, (360, top), (428, bottom), (245, 245, 245), 1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(any(surface.y == 41 for surface in scene.platforms))
+        self.assertTrue(any(surface.y == 178 for surface in scene.platforms))
+
+    def test_detects_compact_bright_core_jump_orb_and_rejects_hollow_ring(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (250, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (320, 156), (338, 172), (100, 255, 255), -1)
+        cv2.rectangle(pixels, (420, 156), (438, 172), (40, 20, 20), -1)
+        cv2.rectangle(pixels, (420, 156), (438, 172), (0, 230, 255), 2)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_orbs), 1)
+        self.assertAlmostEqual(scene.jump_orbs[0].center_x, 329, delta=2)
+
+    def test_treats_jump_pad_under_hanging_spikes_as_obstacle_not_helper(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (290, 263), (316, 267), (0, 230, 255), -1)
+        cv2.rectangle(pixels, (280, 95), (365, 170), (10, 5, 10), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.jump_pads, ())
+        self.assertTrue(any(abs(box.left - 290) <= 2 for box in scene.obstacles))
+
+    def test_detects_raised_triple_spike_and_single_digit_new_best_banner(self) -> None:
+        pixels = np.full((360, 640, 3), (100, 20, 40), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (280, 225), (420, 245), (20, 10, 15), -1)
+        cv2.rectangle(pixels, (280, 225), (420, 245), (245, 245, 245), 1)
+        for offset in (290, 322, 354):
+            triangle = np.array([(offset, 222), (offset + 18, 198), (offset + 36, 222)])
+            cv2.fillPoly(pixels, [triangle], (15, 10, 15))
+            cv2.polylines(pixels, [triangle], True, (245, 245, 245), 2)
+
+        scene = analyze(pixels)
+        self.assertTrue(
+            any(box.width >= 95 and box.left >= 285 for box in scene.raised_obstacles),
+            scene.raised_obstacles,
+        )
+
+        banner = np.full((360, 640, 3), (80, 40, 20), dtype=np.uint8)
+        cv2.rectangle(banner, (140, 105), (280, 158), (0, 220, 255), -1)
+        cv2.rectangle(banner, (320, 105), (500, 158), (0, 220, 255), -1)
+        cv2.rectangle(banner, (310, 173), (322, 208), (245, 245, 245), -1)
+        self.assertTrue(new_best_visible(banner))

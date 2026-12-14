@@ -289,7 +289,7 @@ class ReactivePlayerTests(unittest.TestCase):
 
     def test_self_corrects_inverted_ship_thrust(self) -> None:
         player = ReactivePlayer()
-        for ms, top in ((0.0, 142), (150.0, 177)):
+        for ms, top in ((0.0, 142), (75.0, 154), (150.0, 177)):
             pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
             cv2.line(pixels, (0, 42), (639, 42), (245, 245, 245), 1)
             cv2.line(pixels, (0, 318), (639, 318), (245, 245, 245), 1)
@@ -297,3 +297,30 @@ class ReactivePlayerTests(unittest.TestCase):
             player.act(Frame(pixels, ms), analyze(pixels), 0.0, True)
 
         self.assertTrue(player._inverted)
+
+    def test_ship_upward_inertia_after_release_does_not_flip_gravity(self) -> None:
+        player = ReactivePlayer()
+        for ms, top in ((0.0, 192), (75.0, 155), (150.0, 138)):
+            pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+            cv2.line(pixels, (0, 42), (639, 42), (245, 245, 245), 1)
+            cv2.line(pixels, (0, 318), (639, 318), (245, 245, 245), 1)
+            cv2.rectangle(pixels, (218, top), (252, top + 16), (0, 245, 0), -1)
+            player.act(Frame(pixels, ms), analyze(pixels), 0.0, False)
+
+        self.assertFalse(player._inverted)
+
+    def test_walks_off_pillar_even_when_pillar_itself_is_in_obstacles_and_floor_hazards(self) -> None:
+        cube = Box(215, 158, 33, 33)
+        pillar_top = Surface(215, 248, 191)
+        floor = Surface(158, 482, 258)
+        scene = Scene(
+            cube,
+            258,
+            obstacles=(Box(215, 191, 33, 64),),
+            platforms=(pillar_top,),
+            cube_width=33.28,
+            floor_span=floor,
+            floor_hazards=(Surface(217, 225, 258), Surface(239, 246, 258)),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))

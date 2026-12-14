@@ -190,7 +190,7 @@ def new_best_visible(pixels: NDArray[np.uint8]) -> bool:
         cv2.countNonZero(left) > left.size * 0.18
         and cv2.countNonZero(right) > right.size * 0.18
         and cv2.countNonZero(gap) < gap.size * 0.08
-        and cv2.countNonZero(white) > white.size * 0.15
+        and cv2.countNonZero(white) > white.size * 0.06
     )
 
 
@@ -394,14 +394,22 @@ def _analyze_canonical(
 
     platforms = find_platforms(white, pixels, cube_width, player)
     platforms = tuple(surface for surface in platforms if surface.y != floor_y)
-    raised_obstacles = find_raised_obstacles(white, pixels, platforms, cube_width)
-    jump_pads, jump_orbs, gravity_portals = find_interactive_objects(
-        hsv, floor_y, platforms, cube_width, player,
+    raised_obstacles = list(find_raised_obstacles(white, pixels, platforms, cube_width))
+    jump_pads, trap_pads, jump_orbs, gravity_portals = find_interactive_objects(
+        pixels, hsv, floor_y, platforms, cube_width, player,
     )
     obstacles = [box for box in obstacles if not _is_pad_artifact(box, jump_pads, cube_width)]
-    raised_obstacles = tuple(
+    raised_obstacles = [
         box for box in raised_obstacles if not _is_pad_artifact(box, jump_pads, cube_width)
-    )
+    ]
+    for pad in trap_pads:
+        hazard_height = round(cube_width * 0.5)
+        hazard = Box(pad.left, max(0, pad.bottom - hazard_height), pad.width, hazard_height)
+        if floor_y is not None and abs(pad.bottom - floor_y) <= cube_width * 0.30:
+            obstacles.append(hazard)
+        else:
+            raised_obstacles.append(hazard)
+    raised_obstacles_tuple = tuple(sorted(raised_obstacles, key=lambda box: box.left))
     ceiling_y = find_ceiling_y(pixels, white) if flying and player is not None else None
     flight_obstacles = (
         find_flight_obstacles(white, pixels, cube_width, player, ceiling_y, floor_y)
@@ -412,7 +420,7 @@ def _analyze_canonical(
     floor_hazards = find_dark_hazards(pixels, landing_surfaces, cube_width)
     return Scene(
         player, floor_y, tuple(sorted(obstacles, key=lambda box: box.left)),
-        platforms, cube_width, raised_obstacles, flying, height, floor_span, floor_hazards,
+        platforms, cube_width, raised_obstacles_tuple, flying, height, floor_span, floor_hazards,
         ceiling_y, flight_obstacles, jump_pads, jump_orbs, mirrored, gravity_portals,
     )
 
@@ -483,23 +491,35 @@ def find_platforms(
     for left, y, width, height, _ in sorted(stats[1:].tolist(), key=lambda row: row[1]):
         right = left + width
         interior = pixels[y + height + 1 : y + height + 5, left + 4 : right - 4]
-        if width < cube_width * 1.5 and (
-            not interior.size or np.median(interior.max(axis=2)) > 115
-        ):
+        interior_median = float(np.median(interior.max(axis=2))) if interior.size else 255.0
+        if width < cube_width * 1.5 and (not interior.size or interior_median > 115):
             continue
-        # A horizontal seam inside a solid column is covered by its top.
-        if any(
-            (
-                overlap.right > left + width * 0.7
-                and overlap.left < right - width * 0.7
-            )
-            or (
+        # A horizontal seam inside a solid column is covered by its top, unless sky separates them.
+        covered = False
+        for overlap in platforms:
+            if (
                 abs(overlap.left - left) <= 3
                 and 0 < y - overlap.y < cube_width * 0.5
                 and overlap.right - left > width * 0.5
-            )
-            for overlap in platforms
-        ):
+            ):
+                covered = True
+                break
+            if overlap.right > left + width * 0.7 and overlap.left < right - width * 0.7:
+                if y - overlap.y < cube_width * 1.8:
+                    covered = True
+                    break
+                above = pixels[
+                    max(overlap.y + 2, y - round(cube_width * 0.65)) : max(0, y - 2),
+                    max(left, overlap.left) + 4 : min(right, overlap.right) - 4,
+                ]
+                if not above.size:
+                    covered = True
+                    break
+                above_median = float(np.median(above.max(axis=2)))
+                if above_median <= 115.0 and above_median <= interior_median + 35.0:
+                    covered = True
+                    break
+        if covered:
             continue
         platforms.append(Surface(left, right, y))
     return tuple(sorted(platforms, key=lambda surface: surface.right, reverse=True))
@@ -522,7 +542,7 @@ def find_raised_obstacles(
         for contour in contours:
             x, y, w, h = cv2.boundingRect(contour)
             if (
-                cube_width * 0.25 <= w <= cube_width * 3
+                cube_width * 0.25 <= w <= cube_width * 3.6
                 and cube_width * 0.24 <= h <= cube_width * 1.15
                 and w >= h * 0.62
                 and top + y + h >= surface.y - cube_width * 0.19
@@ -595,33 +615,58 @@ def find_flight_obstacles(
     return tuple(sorted(boxes, key=lambda box: box.left))
 
 
+def _pad_has_overhead_hazard(
+    pixels: NDArray[np.uint8], pad: Box, cube_width: float,
+) -> bool:
+    width = pixels.shape[1]
+    x_lo = max(0, round(pad.left - cube_width * 0.3))
+    x_hi = min(width, round(pad.right + cube_width * 1.8))
+    upper = pixels[
+        max(0, round(pad.top - cube_width * 5.2)) : max(0, round(pad.top - cube_width * 2.4)),
+        x_lo:x_hi,
+    ]
+    if upper.size == 0:
+        return False
+    lower = pixels[
+        max(0, round(pad.top - cube_width * 2.0)) : max(0, round(pad.top - cube_width * 0.5)),
+        x_lo:x_hi,
+    ]
+    upper_dark = float((upper.max(axis=2) < 55).mean())
+    lower_dark = float((lower.max(axis=2) < 55).mean()) if lower.size else 0.0
+    return upper_dark >= 0.14 and upper_dark - lower_dark >= 0.12
+
+
 def find_interactive_objects(
+    pixels: NDArray[np.uint8],
     hsv: NDArray[np.uint8],
     floor_y: int | None,
     platforms: tuple[Surface, ...],
     cube_width: float,
     player: Box | None,
-) -> tuple[tuple[Box, ...], tuple[Box, ...], tuple[Portal, ...]]:
+) -> tuple[tuple[Box, ...], tuple[Box, ...], tuple[Box, ...], tuple[Portal, ...]]:
     height, width = hsv.shape[:2]
     surfaces = [*platforms]
     if floor_y is not None:
         surfaces.append(Surface(0, width, floor_y))
     pads: list[Box] = []
+    trap_pads: list[Box] = []
     orbs: list[Box] = []
     portals: list[Portal] = []
     kernel = np.ones((3, 3), dtype=np.uint8)
     color_specs: tuple[tuple[bool, str | None, tuple[int, int, int], tuple[int, int, int]], ...] = (
         (True, "gravity_up", (15, 95, 200), (36, 255, 255)),
         (True, None, (142, 140, 180), (172, 255, 255)),
-        (True, None, (88, 155, 195), (108, 255, 255)),
+        (True, None, (84, 155, 220), (104, 255, 255)),
         (False, "gravity_down", (92, 155, 180), (118, 255, 255)),
     )
     for allow_helper, portal_kind, lo, hi in color_specs:
         mask = cv2.inRange(hsv, lo, hi)
-        if player is not None:
+        if player is not None and lo[0] >= 80:
+            half_eye = round(cube_width * 0.28)
+            cx, cy = round(player.center_x), round(player.center_y)
             mask[
-                max(0, player.top - 2) : min(height, player.bottom + 2),
-                max(0, player.left - 2) : min(width, player.right + 2),
+                max(0, cy - half_eye) : min(height, cy + half_eye),
+                max(0, cx - half_eye) : min(width, cx + half_eye),
             ] = 0
         if cv2.countNonZero(mask) < 25:
             continue
@@ -652,17 +697,23 @@ def find_interactive_objects(
                 and w >= h * 1.4
                 and area >= w * h * 0.18
             ):
-                pads.append(box)
+                if _pad_has_overhead_hazard(pixels, box, cube_width):
+                    trap_pads.append(box)
+                else:
+                    pads.append(box)
             elif (
                 not on_surface
-                and cube_width * 0.55 <= w <= cube_width * 1.65
-                and cube_width * 0.55 <= h <= cube_width * 1.65
-                and 0.65 <= w / h <= 1.5
+                and cube_width * 0.42 <= w <= cube_width * 1.65
+                and cube_width * 0.42 <= h <= cube_width * 1.65
+                and 0.55 <= w / h <= 1.75
                 and area >= w * h * 0.22
             ):
-                orbs.append(box)
+                core = hsv[top + h // 3 : top + 2 * h // 3 + 1, left + w // 3 : left + 2 * w // 3 + 1, 2]
+                if core.size > 0 and float(core.mean()) >= 210.0:
+                    orbs.append(box)
     return (
         tuple(sorted(pads, key=lambda box: box.left)),
+        tuple(sorted(trap_pads, key=lambda box: box.left)),
         tuple(sorted(orbs, key=lambda box: box.left)),
         tuple(sorted(portals, key=lambda portal: portal.box.left)),
     )

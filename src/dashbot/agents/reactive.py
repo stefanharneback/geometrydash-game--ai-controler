@@ -14,7 +14,7 @@ class ReactivePlayer:
         self._inverted = False
         self._flip_evidence = 0
         self._last_portal_ms: float | None = None
-        self._flight_probe: tuple[float, float, bool] | None = None
+        self._flight_probe: tuple[bool, list[tuple[float, float]]] | None = None
 
     def _reset_motion_state(self) -> None:
         self._previous_gap = None
@@ -51,21 +51,26 @@ class ReactivePlayer:
         ) - width * 0.9
         if (
             self._flight_probe is None
-            or self._flight_probe[2] != held
-            or presented_ms < self._flight_probe[1]
-            or presented_ms - self._flight_probe[1] > 400
+            or self._flight_probe[0] != held
+            or presented_ms < self._flight_probe[1][-1][1]
+            or presented_ms - self._flight_probe[1][-1][1] > 400
         ):
-            self._flight_probe = (y, presented_ms, held)
+            self._flight_probe = (held, [(y, presented_ms)])
             return False
-        start_y, start_ms, _ = self._flight_probe
-        if presented_ms - start_ms < 120:
+        samples = self._flight_probe[1]
+        if presented_ms - samples[-1][1] >= 45:
+            samples.append((y, presented_ms))
+            if len(samples) > 4:
+                del samples[:-4]
+        if len(samples) < 3 or samples[-1][1] - samples[-3][1] < 140:
             return False
-        if held and y - start_y > width * 0.45 and y < bottom_bound:
-            return True
-        if not held and start_y - y > width * 0.45 and y > top_bound:
-            return True
-        if presented_ms - start_ms >= 220:
-            self._flight_probe = (y, presented_ms, held)
+        (y0, t0), (y1, t1), (y2, t2) = samples[-3:]
+        v1 = (y1 - y0) / (t1 - t0)
+        v2 = (y2 - y1) / (t2 - t1)
+        if held and y2 < bottom_bound and y2 > y1 and y2 - y0 > width * 0.45:
+            return v2 > width * 0.002 and v2 >= v1 - width * 0.0005
+        if not held and y2 > top_bound and y2 < y1 and y0 - y2 > width * 0.45:
+            return v2 < -width * 0.002 and v2 <= v1 + width * 0.0005
         return False
 
     def act(self, frame: Frame, scene: Scene, frame_age_ms: float, held: bool) -> bool:
@@ -442,7 +447,7 @@ class ReactivePlayer:
             if any(
                 abs(hazard.y - surface.y) < width * 0.14
                 and hazard.left < landing_x + width
-                and hazard.right > edge - width * 0.4
+                and hazard.right > edge + width * 0.15
                 and height + 0.42 * max(0, hazard.right + width * 0.4 - edge)**2 / width
                 >= surface.y - width * 0.85
                 for hazard in scene.floor_hazards
@@ -451,7 +456,7 @@ class ReactivePlayer:
             if not any(
                 abs(spike.bottom - surface.y) < width * 0.26
                 and spike.left < landing_x + width * 0.7
-                and spike.right > edge - width * 0.4
+                and spike.right > edge + width * 0.15
                 and height + 0.42 * max(0, spike.right + width * 0.4 - edge)**2 / width
                 >= spike.top - width * 0.08
                 for spike in (*scene.raised_obstacles, *scene.obstacles)
