@@ -14,8 +14,9 @@ DEMO_URL = "https://www.geometrydash.com/game/"
 
 
 class WebGame:
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, *, browser_version: str | None = None) -> None:
         self._page = page
+        self.browser_version = browser_version
         self._frames: asyncio.Queue[tuple[bytes, float]] = asyncio.Queue(maxsize=1)
         self._jump_held = False
 
@@ -79,7 +80,7 @@ async def open_web_game(
         browser = await playwright.chromium.launch(channel=channel, headless=not headed)
         try:
             page = await browser.new_page(viewport=VIEWPORT, device_scale_factor=1)
-            game = WebGame(page)
+            game = WebGame(page, browser_version=browser.version)
             await page.screencast.start(on_frame=game.receive_frame, quality=82)
             yield game
         finally:

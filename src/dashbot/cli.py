@@ -1,17 +1,46 @@
 import argparse
 import asyncio
+import hashlib
 import json
 import math
+import platform
+import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
+import numpy as np
 from playwright.async_api import Error as PlaywrightError
 
 from dashbot.agents.reactive import ReactivePlayer
 from dashbot.envs.web import DEMO_URL, open_web_game
 from dashbot.evaluation import run_attempt
 from dashbot.game import VIEWPORT
+
+
+def _git_status() -> tuple[str | None, bool | None]:
+    repo_root = Path(__file__).resolve().parents[2]
+    try:
+        revision = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root, capture_output=True, text=True, check=False, timeout=5,
+        )
+        if revision.returncode != 0:
+            return None, None
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=repo_root, capture_output=True, text=True, check=False, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    dirty = bool(status.stdout.strip()) if status.returncode == 0 else None
+    return revision.stdout.strip(), dirty
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 async def run(args: argparse.Namespace) -> dict:
@@ -40,6 +69,7 @@ async def run(args: argparse.Namespace) -> dict:
     else:
         game_context = open_web_game(channel=args.channel, headed=args.headed)
     async with game_context as game:
+        browser_version = getattr(game, "browser_version", None)
         if args.train_dir is not None:
             attempts, training = await train(
                 game, args.train_dir, attempts=args.attempts, seconds=args.seconds,
@@ -58,11 +88,25 @@ async def run(args: argparse.Namespace) -> dict:
                     attempts[-1]["decisions"] = player.decision_count
 
     is_web = args.backend == "web"
+    source_revision, source_dirty = _git_status()
+    checkpoint_sha256 = _sha256(args.model) if args.model is not None else None
+    all_latencies = [
+        jump["frame_to_key_ms"]
+        for attempt in attempts
+        for jump in attempt.get("jumps", ())
+    ]
+    clears = sum(1 for attempt in attempts if attempt.get("outcome") == "completed")
     return {
+        "recorded_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "source_revision": source_revision,
+        "source_dirty": source_dirty,
+        "python_version": platform.python_version(),
+        "platform": sys.platform,
         "backend": args.backend,
         "game_url": DEMO_URL if is_web else None,
         "viewport": VIEWPORT,
         "channel": (args.channel or "chromium") if is_web else None,
+        "browser_version": browser_version if is_web else None,
         "headed": args.headed or not is_web,
         "frame_timestamp_source": "browser_presentation" if is_web else "windows_capture_callback",
         **({} if is_web else {
@@ -71,6 +115,18 @@ async def run(args: argparse.Namespace) -> dict:
         }),
         "controller": controller,
         "checkpoint": str(args.model) if args.model is not None else None,
+        "checkpoint_sha256": checkpoint_sha256,
+        "attempt_limit": args.attempts,
+        "seconds_per_attempt": args.seconds,
+        "summary": {
+            "attempts": len(attempts),
+            "clears": clears,
+            "clear_rate": round(clears / len(attempts), 4) if attempts else 0.0,
+            "frame_to_key_samples": len(all_latencies),
+            "frame_to_key_p95_ms": round(float(np.percentile(all_latencies, 95)), 2)
+            if all_latencies
+            else None,
+        },
         "training": training,
         "attempts": attempts,
     }

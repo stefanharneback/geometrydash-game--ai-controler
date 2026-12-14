@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from time import monotonic
@@ -11,6 +12,11 @@ from dashbot.agents.learning import (
 )
 from dashbot.evaluation import run_attempt
 from dashbot.game import Game
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 async def train(
@@ -77,7 +83,9 @@ async def train(
     return results, {
         "config": config,
         "initial_checkpoint": str(initial),
+        "initial_checkpoint_sha256": _sha256(initial),
         "trained_checkpoint": str(final),
+        "trained_checkpoint_sha256": _sha256(final),
         "training_events": str(events),
         "optimizer_steps": trainer.steps,
         "stop_reason": "attempt_limit" if len(results) == attempts else "training_budget",
