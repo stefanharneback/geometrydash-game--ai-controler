@@ -636,6 +636,65 @@ def _pad_has_overhead_hazard(
     return upper_dark >= 0.14 and upper_dark - lower_dark >= 0.12
 
 
+def _pad_contrasts_background(hsv: NDArray[np.uint8], box: Box) -> bool:
+    pad_hsv = hsv[box.top : box.bottom, box.left : box.right]
+    if pad_hsv.size == 0 or float(pad_hsv[:, :, 2].mean()) < 220.0:
+        return False
+    bg_hsv = hsv[max(0, box.top - 16) : max(1, box.top - 6), box.left : box.right]
+    if bg_hsv.size > 0:
+        dh = abs(float(np.median(pad_hsv[:, :, 0])) - float(np.median(bg_hsv[:, :, 0])))
+        if min(dh, 180.0 - dh) < 12.0:
+            return False
+    return True
+
+
+def _is_real_jump_orb(
+    pixels: NDArray[np.uint8],
+    hsv: NDArray[np.uint8],
+    box: Box,
+    area: int,
+    floor_y: int | None,
+    cube_width: float,
+) -> bool:
+    if floor_y is not None and box.bottom >= floor_y - cube_width * 0.45:
+        return False
+    core = hsv[
+        box.top + box.height // 3 : box.top + 2 * box.height // 3 + 1,
+        box.left + box.width // 3 : box.left + 2 * box.width // 3 + 1,
+    ]
+    if core.size == 0 or float(core[:, :, 2].mean()) < 210.0:
+        return False
+    height, width = pixels.shape[:2]
+    pole = pixels[
+        min(height, box.bottom + 2) : min(height, box.bottom + 24),
+        max(0, round(box.center_x) - 2) : min(width, round(box.center_x) + 3),
+    ]
+    if pole.size > 0 and float((pole.max(axis=2) < 55).mean()) >= 0.15:
+        return False
+    ring = pixels[
+        max(0, box.top - 5) : min(height, box.bottom + 5),
+        max(0, box.left - 5) : min(width, box.right + 5),
+    ]
+    inner = pixels[
+        box.top + 2 : max(box.top + 3, box.bottom - 2),
+        box.left + 2 : max(box.left + 3, box.right - 2),
+    ]
+    ring_area = max(1, ring.shape[0] * ring.shape[1] - inner.shape[0] * inner.shape[1])
+    ring_white = (
+        float(int((ring.min(axis=2) >= 205).sum()) - int((inner.min(axis=2) >= 205).sum()))
+        / ring_area
+    )
+    if ring_white >= 0.07:
+        return True
+    return (
+        box.width >= cube_width * 0.75
+        and box.height >= cube_width * 0.75
+        and 0.70 <= area / (box.width * box.height) <= 0.88
+        and float(core[:, :, 2].mean()) >= 250.0
+        and float(core[:, :, 1].mean()) >= 210.0
+    )
+
+
 def find_interactive_objects(
     pixels: NDArray[np.uint8],
     hsv: NDArray[np.uint8],
@@ -702,6 +761,7 @@ def find_interactive_objects(
                 and max(2.0, cube_width * 0.05) <= h <= cube_width * 0.65
                 and w >= h * 1.4
                 and area >= w * h * 0.18
+                and _pad_contrasts_background(hsv, box)
             ):
                 if _pad_has_overhead_hazard(pixels, box, cube_width):
                     trap_pads.append(box)
@@ -713,10 +773,9 @@ def find_interactive_objects(
                 and cube_width * 0.42 <= h <= cube_width * 1.65
                 and 0.55 <= w / h <= 1.75
                 and area >= w * h * 0.22
+                and _is_real_jump_orb(pixels, hsv, box, area, floor_y, cube_width)
             ):
-                core = hsv[top + h // 3 : top + 2 * h // 3 + 1, left + w // 3 : left + 2 * w // 3 + 1, 2]
-                if core.size > 0 and float(core.mean()) >= 210.0:
-                    orbs.append(box)
+                orbs.append(box)
     return (
         tuple(sorted(pads, key=lambda box: box.left)),
         tuple(sorted(trap_pads, key=lambda box: box.left)),

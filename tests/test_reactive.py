@@ -376,3 +376,53 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(player.choose_jump(high, 0.0, 0.0))
         self.assertFalse(player.choose_jump(descending, 33.0, 0.0))
+
+    def test_applies_triple_spike_timing_to_split_adjacent_spike_contours(self) -> None:
+        cube = Box(220, 188, 36, 36)
+        platform = Surface(138, 576, 223)
+        spikes = (
+            Box(307, 193, 32, 30),
+            Box(340, 192, 33, 31),
+            Box(374, 192, 32, 31),
+        )
+        far_scene = Scene(cube, 226, spikes, platforms=(platform,), cube_width=33.28)
+        near_spikes = (
+            Box(281, 193, 32, 30),
+            Box(314, 192, 33, 31),
+            Box(348, 192, 32, 31),
+        )
+        near_scene = Scene(cube, 226, near_spikes, platforms=(platform,), cube_width=33.28)
+
+        self.assertFalse(ReactivePlayer().choose_jump(far_scene, 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(near_scene, 0.0, 0.0))
+
+    def test_jumps_earlier_for_two_block_tall_pillar_on_platform(self) -> None:
+        cube = Box(220, 209, 33, 33)
+        platform = Surface(76, 549, 242)
+        tall_pillar = Scene(
+            cube,
+            275,
+            (),
+            platforms=(platform,),
+            raised_obstacles=(Box(315, 174, 33, 65),),
+            cube_width=33.28,
+        )
+        short_spike = Scene(
+            cube,
+            275,
+            (),
+            platforms=(platform,),
+            raised_obstacles=(Box(315, 210, 33, 30),),
+            cube_width=33.28,
+        )
+
+        self.assertTrue(ReactivePlayer().choose_jump(tall_pillar, 0.0, 0.0))
+        self.assertFalse(ReactivePlayer().choose_jump(short_spike, 0.0, 0.0))
+
+    def test_walks_off_three_block_tall_pillar_onto_clear_floor(self) -> None:
+        cube = Box(220, 134, 33, 33)
+        pillar = Surface(215, 250, 167)
+        floor = Surface(120, 560, 267)
+        scene = Scene(cube, 267, (), platforms=(pillar,), cube_width=33.28, floor_span=floor)
+
+        self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))

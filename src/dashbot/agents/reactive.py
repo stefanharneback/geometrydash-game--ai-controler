@@ -274,12 +274,8 @@ class ReactivePlayer:
         self._previous_gap = (gap, presented_ms)
         if scene.grounded:
             width = scene.cube_width or scene.player.width
-            if any(
-                abs(spike.left - scene.player.right - gap) < width * 0.1
-                and width * 2.35 <= spike.width <= width * 3.55
-                and spike.height < width * 1.15
-                for spike in (*scene.obstacles, *scene.raised_obstacles)
-            ):
+            cluster_width = self._spike_cluster_width(scene, gap, width)
+            if cluster_width is not None and width * 2.35 <= cluster_width <= width * 3.55:
                 # Aim for the narrow takeoff window between the first and last spike.
                 if interval > 0:
                     speed = min(width * 0.018, max(width * 0.0115, speed))
@@ -289,6 +285,15 @@ class ReactivePlayer:
                     )
                 else:
                     lead -= width * 0.48
+            elif any(
+                abs(obs.left - scene.player.right - gap) < width * 0.15
+                and obs.height >= width * 1.45
+                for obs in (*scene.obstacles, *scene.raised_obstacles)
+            ):
+                lead = min(
+                    width * 2.55,
+                    max(lead, width * 2.05 + speed * (35 + frame_age) * 0.4),
+                )
         if landing_on_floor and platform is None:
             lead += min(scene.player.width * 1.6, clearance * 0.65)
         if clearance is not None and abs(clearance) < scene.player.width * 0.18:
@@ -299,6 +304,34 @@ class ReactivePlayer:
                 if scene.player.center_x + advance >= takeoff:
                     return True
         return gap <= lead
+
+    @staticmethod
+    def _spike_cluster_width(scene: Scene, gap: int, width: float) -> float | None:
+        if scene.player is None:
+            return None
+        short_spikes = [
+            spike
+            for spike in (*scene.obstacles, *scene.raised_obstacles)
+            if spike.height < width * 1.15
+        ]
+        matching = [
+            spike
+            for spike in short_spikes
+            if abs(spike.left - scene.player.right - gap) < width * 0.15
+        ]
+        if not matching:
+            return None
+        first = min(matching, key=lambda spike: spike.left)
+        cluster_left = first.left
+        cluster_right = first.right
+        cluster_bottom = first.bottom
+        for other in sorted(short_spikes, key=lambda spike: spike.left):
+            if (
+                abs(other.bottom - cluster_bottom) < width * 0.25
+                and cluster_left - 2 <= other.left <= cluster_right + width * 0.35
+            ):
+                cluster_right = max(cluster_right, other.right)
+        return float(cluster_right - cluster_left)
 
     def _platform(self, scene: Scene, presented_ms: float) -> Surface | None:
         platform = scene.support or scene.landing_platform
@@ -493,7 +526,7 @@ class ReactivePlayer:
             surfaces = (*surfaces, scene.floor_span)
         for surface in surfaces:
             drop = surface.y - height
-            if not width * 0.65 < drop < width * 2.2:
+            if not width * 0.65 < drop < width * 4.5:
                 continue
             landing_x = edge + (drop * width / 0.42) ** 0.5
             if not surface.left < edge < landing_x + width < surface.right:

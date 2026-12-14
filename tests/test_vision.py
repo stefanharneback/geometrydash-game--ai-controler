@@ -326,8 +326,11 @@ class VisionTests(unittest.TestCase):
         cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
         cv2.rectangle(pixels, (220, 237), (250, 266), (0, 245, 0), -1)
         cv2.rectangle(pixels, (320, 156), (338, 172), (100, 255, 255), -1)
+        cv2.rectangle(pixels, (317, 153), (341, 175), (255, 255, 255), 2)
         cv2.rectangle(pixels, (420, 156), (438, 172), (40, 20, 20), -1)
         cv2.rectangle(pixels, (420, 156), (438, 172), (0, 230, 255), 2)
+        cv2.rectangle(pixels, (500, 156), (517, 173), (0, 230, 255), -1)
+        cv2.rectangle(pixels, (508, 175), (509, 200), (10, 10, 10), -1)
 
         scene = analyze(pixels)
 
@@ -400,3 +403,18 @@ class VisionTests(unittest.TestCase):
             any(325 <= box.left <= 335 and box.height >= 60 for box in scene.raised_obstacles),
             scene.raised_obstacles,
         )
+
+    def test_rejects_background_matched_pad_and_unringed_floor_decorations(self) -> None:
+        pixels = np.full((360, 640, 3), (160, 25, 230), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (260, 225), (360, 245), (20, 10, 20), -1)
+        cv2.rectangle(pixels, (260, 225), (360, 245), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (290, 222), (318, 224), (160, 25, 245), -1)
+        triangle = np.array([(420, 265), (432, 240), (444, 265)])
+        cv2.fillPoly(pixels, [triangle], (40, 240, 255))
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.jump_pads, ())
+        self.assertEqual(scene.jump_orbs, ())
