@@ -127,6 +127,39 @@ def menu_visible(pixels: NDArray[np.uint8]) -> bool:
     )
 
 
+def attempt_banner_visible(pixels: NDArray[np.uint8]) -> bool:
+    height, width = pixels.shape[:2]
+    strip = pixels[round(height * 0.19):round(height * 0.29), round(width * 0.16):]
+    white = cv2.inRange(strip, (225, 225, 225), (255, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(white)
+    glyphs = sorted(
+        (
+            Box(left, top, w, h)
+            for left, top, w, h, area in stats[1:].tolist()
+            if width * 0.015 <= w <= width * 0.045
+            and height * 0.04 <= h <= height * 0.073
+            and area >= w * h * 0.36
+        ),
+        key=lambda glyph: glyph.left,
+    )
+    # The opening title has seven aligned letters, a space and an attempt number.
+    for index in range(len(glyphs) - 7):
+        word = glyphs[index:index + 7]
+        digit = glyphs[index + 7]
+        baseline = [glyph.bottom for glyph in (*word, digit)]
+        if (
+            width * 0.20 <= word[-1].right - word[0].left <= width * 0.28
+            and width * 0.02 <= digit.left - word[-1].right <= width * 0.045
+            and max(baseline) - min(baseline) <= height * 0.012
+            and all(
+                -2 <= right.left - left.right <= width * 0.015
+                for left, right in zip(word, word[1:])
+            )
+        ):
+            return True
+    return False
+
+
 def new_best_visible(pixels: NDArray[np.uint8]) -> bool:
     height, width = pixels.shape[:2]
     center = pixels[round(height * 0.28):round(height * 0.46)]
@@ -151,24 +184,61 @@ def new_best_visible(pixels: NDArray[np.uint8]) -> bool:
 
 def level_complete_visible(pixels: NDArray[np.uint8]) -> bool:
     height, width = pixels.shape[:2]
-    top = pixels[round(height * 0.086):round(height * 0.157)]
-    top_hsv = cv2.cvtColor(top, cv2.COLOR_BGR2HSV)
-    cyan = cv2.inRange(top_hsv, (75, 135, 140), (105, 255, 255))
-    for start, end in ((0.159, 0.200), (0.800, 0.841)):
-        corner = cyan[:, round(width * start):round(width * end)]
-        if cv2.countNonZero(corner) < corner.size * 0.6:
-            return False
-    rail = top_hsv[:, round(width * 0.216):round(width * 0.785)]
-    green_rail = cv2.inRange(rail, (34, 95, 120), (87, 255, 255))
-    if cv2.countNonZero(green_rail) < green_rail.size * 0.80:
+    # The browser and Steam result panels use the same layout at different heights.
+    for rail_top in (0.086, 0.025):
+        header = pixels[round(height * rail_top):round(height * (rail_top + 0.071))]
+        header_hsv = cv2.cvtColor(header, cv2.COLOR_BGR2HSV)
+        cyan = cv2.inRange(header_hsv, (75, 135, 140), (105, 255, 255))
+        corners = (
+            cyan[:, round(width * start):round(width * end)]
+            for start, end in ((0.159, 0.200), (0.800, 0.841))
+        )
+        if any(cv2.countNonZero(corner) < corner.size * 0.6 for corner in corners):
+            continue
+        rail = header_hsv[:, round(width * 0.216):round(width * 0.785)]
+        green_rail = cv2.inRange(rail, (34, 95, 120), (87, 255, 255))
+        if cv2.countNonZero(green_rail) < green_rail.size * 0.80:
+            continue
+        title = pixels[
+            round(height * (rail_top + 0.146)):round(height * (rail_top + 0.242)),
+            round(width * 0.232):round(width * 0.781),
+        ]
+        title_hsv = cv2.cvtColor(title, cv2.COLOR_BGR2HSV)
+        green_title = cv2.inRange(title_hsv, (34, 95, 120), (87, 255, 255))
+        if cv2.countNonZero(green_title) > green_title.size * 0.23:
+            return True
+    return _completion_banner_visible(pixels)
+
+
+def _completion_banner_visible(pixels: NDArray[np.uint8]) -> bool:
+    height, width = pixels.shape[:2]
+    strip = pixels[round(height * 0.315):round(height * 0.465),
+                   round(width * 0.125):round(width * 0.875)]
+    hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
+    green = cv2.inRange(hsv, (33, 120, 125), (86, 255, 255))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(green)
+    glyphs = sorted(
+        (
+            Box(left, top, w, h)
+            for left, top, w, h, area in stats[1:].tolist()
+            if width * 0.020 <= w <= width * 0.090
+            and height * 0.065 <= h <= height * 0.130
+            and area >= w * h * 0.35
+        ),
+        key=lambda glyph: glyph.left,
+    )
+    # "LEVEL COMPLETE!" appears before the panel and its replay button.
+    if len(glyphs) != 14:
         return False
-    title = pixels[
-        round(height * 0.232):round(height * 0.328),
-        round(width * 0.232):round(width * 0.781),
-    ]
-    title_hsv = cv2.cvtColor(title, cv2.COLOR_BGR2HSV)
-    green_title = cv2.inRange(title_hsv, (34, 95, 120), (87, 255, 255))
-    return cv2.countNonZero(green_title) > green_title.size * 0.23
+    gaps = [right.left - left.right for left, right in zip(glyphs, glyphs[1:])]
+    tops = [glyph.top for glyph in glyphs]
+    return (
+        width * 0.17 <= glyphs[4].right - glyphs[0].left <= width * 0.25
+        and width * 0.37 <= glyphs[-1].right - glyphs[5].left <= width * 0.49
+        and width * 0.032 <= gaps[4] <= width * 0.10
+        and max(tops) - min(tops) <= height * 0.013
+        and all(-2 <= gap <= width * 0.018 for gap in gaps[:4] + gaps[5:])
+    )
 
 
 def analyze(pixels: NDArray[np.uint8]) -> Scene:
@@ -197,7 +267,8 @@ def analyze(pixels: NDArray[np.uint8]) -> Scene:
 
     player_region = pixels[:, : round(width * 0.46)]
     player_hsv = cv2.cvtColor(player_region, cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(player_hsv, (55, 175, 125), (67, 255, 255))
+    # Include the lime avatar observed in the Steam build.
+    green = cv2.inRange(player_hsv, (44, 175, 125), (67, 255, 255))
     _, _, stats, _ = cv2.connectedComponentsWithStats(green)
     best_candidate = (False, 0)
     player = None

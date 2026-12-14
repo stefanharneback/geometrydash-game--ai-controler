@@ -3,7 +3,9 @@ import unittest
 import cv2
 import numpy as np
 
-from dashbot.vision import analyze, level_complete_visible, menu_visible, new_best_visible
+from dashbot.vision import (
+    analyze, attempt_banner_visible, level_complete_visible, menu_visible, new_best_visible,
+)
 
 
 class VisionTests(unittest.TestCase):
@@ -30,6 +32,17 @@ class VisionTests(unittest.TestCase):
         self.assertIsNone(scene.floor_y)
         self.assertIsNone(scene.obstacle_gap)
         self.assertFalse(scene.grounded)
+
+    def test_tracks_a_lime_cube_with_a_blue_center(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 258), (639, 258), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 227), (250, 256), (0, 255, 128), -1)
+        cv2.rectangle(pixels, (230, 237), (241, 247), (215, 60, 35), -1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(scene.grounded)
+        self.assertAlmostEqual(scene.player.center_x, 235.5, delta=1)
 
     def test_tracks_a_cube_on_a_floating_platform_without_a_floor(self) -> None:
         pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
@@ -97,16 +110,44 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(new_best_visible(pixels))
         self.assertFalse(level_complete_visible(pixels))
 
-    def test_completion_detector_requires_panel_and_title(self) -> None:
+    def test_attempt_banner_requires_a_separate_number(self) -> None:
         pixels = np.zeros((360, 640, 3), dtype=np.uint8)
-        cv2.rectangle(pixels, (137, 30), (503, 56), (40, 225, 175), -1)
-        cv2.rectangle(pixels, (100, 30), (128, 56), (230, 222, 20), -1)
-        cv2.rectangle(pixels, (510, 30), (539, 56), (230, 222, 20), -1)
+        for index in range(7):
+            left = 230 + index * 22
+            cv2.rectangle(pixels, (left, 78), (left + 17, 95), (245, 245, 245), -1)
+
+        self.assertFalse(attempt_banner_visible(pixels))
+
+        cv2.rectangle(pixels, (402, 74), (420, 95), (245, 245, 245), -1)
+        self.assertTrue(attempt_banner_visible(pixels))
+
+    def test_completion_detector_requires_panel_and_title(self) -> None:
+        for offset in (0, -22):
+            with self.subTest(offset=offset):
+                pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+                cv2.rectangle(pixels, (137, 30 + offset), (503, 56 + offset), (40, 225, 175), -1)
+                cv2.rectangle(pixels, (100, 30 + offset), (128, 56 + offset), (230, 222, 20), -1)
+                cv2.rectangle(pixels, (510, 30 + offset), (539, 56 + offset), (230, 222, 20), -1)
+                self.assertFalse(level_complete_visible(pixels))
+
+                cv2.rectangle(pixels, (175, 90 + offset), (463, 111 + offset), (40, 225, 175), -1)
+                self.assertTrue(level_complete_visible(pixels))
+                self.assertFalse(new_best_visible(pixels))
+
+    def test_completion_banner_requires_two_aligned_words(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        color = (10, 230, 160)
+        for index in range(5):
+            left = 95 + index * 29
+            cv2.rectangle(pixels, (left, 121), (left + 25, 151), color, -1)
+        for index in range(8):
+            left = 262 + index * 32
+            cv2.rectangle(pixels, (left, 121), (left + 27, 154), color, -1)
+
         self.assertFalse(level_complete_visible(pixels))
 
-        cv2.rectangle(pixels, (175, 90), (463, 111), (40, 225, 175), -1)
+        cv2.rectangle(pixels, (521, 121), (537, 148), color, -1)
         self.assertTrue(level_complete_visible(pixels))
-        self.assertFalse(new_best_visible(pixels))
 
     def test_raised_spike_has_a_dark_core_unlike_a_glowing_marker(self) -> None:
         pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)

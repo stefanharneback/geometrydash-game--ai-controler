@@ -61,3 +61,21 @@ class EvaluationTests(unittest.IsolatedAsyncioTestCase):
 
         game.reset.assert_awaited_once()
         self.assertEqual(game.set_jump.await_args_list, [call(True), call(False)])
+
+    async def test_ends_at_the_next_attempt_banner(self) -> None:
+        game = AsyncMock(spec=Game)
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        game.observe.side_effect = [Frame(pixels, ms) for ms in (1000, 1020, 1600, 2400)]
+        grounded = Scene(Box(220, 226, 32, 32), 258, ())
+        crashed = Scene(None, 258, ())
+
+        with (
+            patch("dashbot.evaluation.attempt_banner_visible", side_effect=[True, True, False, True]),
+            patch("dashbot.evaluation.analyze", side_effect=[grounded, grounded, crashed]),
+        ):
+            result = await run_attempt(game, ReactivePlayer(), seconds=10)
+
+        self.assertEqual(result["outcome"], "player_restarted")
+        self.assertEqual(result["frames"], 4)
+        self.assertEqual(result["tracked_frames"], 2)
+        game.set_jump.assert_awaited_once_with(False)

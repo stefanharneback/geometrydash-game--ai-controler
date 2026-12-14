@@ -6,7 +6,9 @@ import cv2
 import numpy as np
 
 from dashbot.game import Frame, Game, ObservationUnavailable
-from dashbot.vision import Scene, analyze, level_complete_visible, menu_visible, new_best_visible
+from dashbot.vision import (
+    Scene, analyze, attempt_banner_visible, level_complete_visible, menu_visible, new_best_visible,
+)
 
 
 class Player(Protocol):
@@ -19,6 +21,7 @@ async def run_attempt(
     start = monotonic()
     last_seen = None
     last_x = None
+    last_banner_ms = None
     frames = 0
     tracked_frames = 0
     tracked_ms = 0.0
@@ -48,6 +51,14 @@ async def run_attempt(
             if last_seen is not None and new_best_visible(frame.pixels):
                 outcome = "new_best"
                 break
+            if attempt_banner_visible(frame.pixels):
+                # The opening title remains visible for several frames as the cube starts moving.
+                if last_seen is not None and (
+                    last_banner_ms is None or frame.presented_ms - last_banner_ms > 250
+                ):
+                    outcome = "player_restarted"
+                    break
+                last_banner_ms = frame.presented_ms
             scene = analyze(frame.pixels)
             if last_seen is None and (not scene.grounded or scene.flying):
                 if now - start > 3:
