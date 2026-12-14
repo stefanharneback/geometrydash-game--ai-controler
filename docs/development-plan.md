@@ -200,3 +200,26 @@ attempt restarted at 56.42 seconds. All four clears have a saved
 focus in 8,208 samples. The 95th percentile from capture callback to input
 acknowledgement was 30.40 milliseconds across 1,034 presses. The run
 manifest and evidence are in the external run storage on V:.
+
+## Multi-level preparation
+
+The level catalog in `src/dashbot/levels.py` enumerates the 22 built-in
+classic levels for Geometry Dash 2.2091 (Steam build `26002420`). The Geode
+background adapter (`1.1.0`) accepts `--steam-level` slugs for all 22 classic
+levels while preserving wire compatibility with `1.0.0` for Stereo Madness.
+
+Synthetic unit tests cover the perception and reactive control additions
+needed beyond Stereo Madness: corridor-aware ship flight (`ceiling_y`,
+`flight_obstacles`), yellow/pink/cyan jump pads and jump orbs, strongly tinted
+floor/ceiling ridge detection, horizontal mirror canonicalization, and vertical
+inverted-gravity canonicalization for cube, ship and ball (via gravity portals
+as well as ceiling/floor and ship-thrust self-correction).
+
+Before claiming clears on new levels:
+1. Rebuild and install `dashbot.background-input.geode` (`1.1.0`) with
+   `mods/background-input/build.py` (Zig 0.15.2) into `geode/mods/`.
+2. Re-run the Stereo Madness regression check in Edge and Steam.
+3. Run live Steam evaluations and color/timing calibrations on *Back on Track*
+   through *Cycles*/*xStep*. Later built-in modes (UFO, Wave, Mini, Speed,
+   Dual, Robot, Spider, Swing and Platformer) still require dedicated control
+   or RL training.
