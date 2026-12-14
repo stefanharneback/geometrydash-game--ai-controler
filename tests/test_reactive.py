@@ -132,6 +132,18 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(ReactivePlayer().choose_jump(scene, 0, 0))
 
+    def test_holds_jump_when_the_lower_platform_is_in_a_spike_gap(self) -> None:
+        cube = Box(219, 193, 32, 32)
+        upper = Surface(144, 245, 225)
+        lower = Surface(249, 391, 257)
+        safe = Scene(cube, 258, (), (upper, lower))
+        hazardous = Scene(
+            cube, 258, (), (upper, lower), floor_hazards=(Surface(280, 310, 257),),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(safe, 100, 12))
+        self.assertTrue(ReactivePlayer().choose_jump(hazardous, 100, 12))
+
     def test_jumps_over_a_hazard_below_a_platform_edge(self) -> None:
         cube = Box(112, 200, 32, 32)
         edge = Surface(50, 155, 232)

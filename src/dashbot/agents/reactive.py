@@ -299,6 +299,12 @@ class ReactivePlayer:
                 if (
                     surface.left - width * 0.2 < landing_x < surface.right - width * 0.2
                     and not any(
+                        abs(hazard.y - surface.y) < width * 0.14
+                        and hazard.left < landing_x + width * 0.5
+                        and hazard.right > landing_x - width * 0.5
+                        for hazard in scene.floor_hazards
+                    )
+                    and not any(
                         spike.left < landing_x + width
                         and spike.right > landing_x - width
                         and abs(spike.bottom - surface.y) < width * 0.25
