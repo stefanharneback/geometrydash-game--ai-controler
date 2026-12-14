@@ -277,3 +277,33 @@ class VisionTests(unittest.TestCase):
         self.assertIsNotNone(scene.obstacle_gap)
         self.assertGreaterEqual(scene.obstacle_gap, 25)
         self.assertLessEqual(scene.obstacle_gap, 40)
+
+    def test_completion_detector_rejects_solid_teal_green_background(self) -> None:
+        pixels = np.full((360, 640, 3), (95, 190, 0), dtype=np.uint8)
+
+        self.assertFalse(level_complete_visible(pixels))
+
+    def test_tracks_lime_cube_on_bright_green_polargeist_background(self) -> None:
+        pixels = np.full((360, 640, 3), (0, 175, 0), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (250, 266), (21, 245, 115), -1)
+
+        scene = analyze(pixels)
+
+        self.assertIsNotNone(scene.player)
+        self.assertTrue(scene.grounded)
+        self.assertAlmostEqual(scene.player.center_x, 235, delta=2)
+
+    def test_detects_glowing_low_saturation_pad_and_hollow_gravity_portal(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (250, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (290, 259), (316, 267), (140, 245, 255), -1)
+        cv2.rectangle(pixels, (360, 130), (428, 218), (0, 230, 255), 4)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_pads), 1)
+        self.assertAlmostEqual(scene.jump_pads[0].center_x, 303, delta=2)
+        self.assertEqual(len(scene.gravity_portals), 1)
+        self.assertEqual(scene.gravity_portals[0].kind, "gravity_up")

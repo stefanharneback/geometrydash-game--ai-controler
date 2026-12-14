@@ -89,8 +89,16 @@ class ReactivePlayer:
                 self._flip_evidence = 0
                 return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
             if scene.player is not None and scene.player.top < scene.frame_height * 0.55:
-                flipped_scene = analyze(cv2.flip(frame.pixels, 0))
-                if flipped_scene.grounded and not flipped_scene.flying:
+                head_strip = frame.pixels[
+                    max(0, scene.player.top - 6) : min(scene.frame_height, scene.player.top + 2),
+                    scene.player.left : scene.player.right,
+                ]
+                flipped_scene = (
+                    analyze(cv2.flip(frame.pixels, 0))
+                    if head_strip.size > 0 and int(head_strip.max()) >= 150
+                    else None
+                )
+                if flipped_scene is not None and flipped_scene.grounded and not flipped_scene.flying:
                     self._flip_evidence += 1
                     if self._flip_evidence >= 2:
                         self._inverted = True
@@ -387,7 +395,7 @@ class ReactivePlayer:
         width = scene.cube_width or scene.player.width
         return any(
             abs(pad.bottom - surface_y) <= width * 0.30
-            and -width * 0.35 <= pad.left - scene.player.right <= width * 1.35
+            and -width * 0.35 <= pad.left - scene.player.right <= width * 1.9
             and (gap is None or (pad.left - scene.player.right) < gap)
             for pad in scene.jump_pads
         )
