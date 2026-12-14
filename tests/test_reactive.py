@@ -324,3 +324,55 @@ class ReactivePlayerTests(unittest.TestCase):
         )
 
         self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_steps_down_four_blocks_onto_wide_runway_and_trailing_edge_platform(self) -> None:
+        tall_scene = Scene(
+            Box(220, 112, 33, 33),
+            345,
+            (),
+            platforms=(Surface(215, 286, 145), Surface(240, 560, 275)),
+            cube_width=33.28,
+        )
+        trailing_scene = Scene(
+            Box(219, 184, 33, 33),
+            318,
+            (),
+            platforms=(Surface(208, 309, 217), Surface(376, 410, 251)),
+            cube_width=33.28,
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(tall_scene, 0.0, 0.0))
+        self.assertFalse(ReactivePlayer().choose_jump(trailing_scene, 0.0, 0.0))
+
+    def test_releases_jump_early_when_landing_toward_floor_or_pillar_jump_pad(self) -> None:
+        player = ReactivePlayer()
+        spike = Box(265, 240, 28, 28)
+        pad = Box(210, 264, 24, 4)
+        first = Scene(
+            Box(155, 177, 33, 33), 268, (spike,), cube_width=33.28, jump_pads=(pad,),
+        )
+        second = Scene(
+            Box(175, 202, 33, 33), 268, (spike,), cube_width=33.28, jump_pads=(),
+        )
+        self.assertFalse(player.choose_jump(first, 0.0, 0.0))
+        self.assertFalse(player.choose_jump(second, 30.0, 0.0))
+
+        airborne_pillar = Scene(
+            Box(219, 152, 33, 33),
+            289,
+            (Box(256, 209, 34, 77),),
+            platforms=(Surface(256, 290, 189),),
+            cube_width=33.28,
+            jump_pads=(Box(262, 184, 22, 5),),
+        )
+        self.assertFalse(ReactivePlayer().choose_jump(airborne_pillar, 0.0, 0.0))
+
+    def test_does_not_prejump_over_flat_landable_block_when_descending_onto_it(self) -> None:
+        player = ReactivePlayer()
+        block = Box(268, 228, 34, 29)
+        top = Surface(268, 302, 228)
+        high = Scene(Box(190, 90, 33, 33), 260, (block,), platforms=(top,), cube_width=33.28)
+        descending = Scene(Box(219, 154, 33, 33), 260, (block,), platforms=(top,), cube_width=33.28)
+
+        self.assertFalse(player.choose_jump(high, 0.0, 0.0))
+        self.assertFalse(player.choose_jump(descending, 33.0, 0.0))

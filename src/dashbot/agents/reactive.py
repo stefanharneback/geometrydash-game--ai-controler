@@ -1,7 +1,7 @@
 import cv2
 
 from dashbot.game import Frame
-from dashbot.vision import Scene, Surface, analyze
+from dashbot.vision import Box, Scene, Surface, analyze
 
 
 class ReactivePlayer:
@@ -15,6 +15,7 @@ class ReactivePlayer:
         self._flip_evidence = 0
         self._last_portal_ms: float | None = None
         self._flight_probe: tuple[bool, list[tuple[float, float]]] | None = None
+        self._recent_pad: tuple[Box, float] | None = None
 
     def _reset_motion_state(self) -> None:
         self._previous_gap = None
@@ -23,6 +24,7 @@ class ReactivePlayer:
         self._previous_flight = None
         self._flip_evidence = 0
         self._flight_probe = None
+        self._recent_pad = None
 
     def _portal_gravity_flip(self, scene: Scene, presented_ms: float) -> bool | None:
         if scene.player is None or not scene.gravity_portals:
@@ -139,6 +141,7 @@ class ReactivePlayer:
             self._previous_gap = None
             self._previous_clearance = None
             self._previous_support = None
+            self._recent_pad = None
             self._flight_held = self._fly(scene, presented_ms, frame_age_ms)
             return self._flight_held
         if (
@@ -151,6 +154,16 @@ class ReactivePlayer:
         if self._should_hit_orb(scene, frame_age_ms):
             self._previous_gap = None
             return True
+        pads = self._effective_jump_pads(scene, presented_ms)
+        if not scene.grounded and scene.player is not None and pads:
+            width = scene.cube_width or scene.player.width
+            if any(
+                -width * 0.35 <= pad.left - scene.player.right <= width * 2.0
+                and -width * 0.4 <= pad.bottom - scene.feet_y <= width * 1.6
+                for pad in pads
+            ):
+                self._previous_gap = None
+                return False
         gap = scene.obstacle_gap
         platform = self._platform(scene, presented_ms)
         clearance = (
@@ -166,6 +179,22 @@ class ReactivePlayer:
             and self._previous_clearance is not None
             and 0 <= clearance < min(self._previous_clearance, scene.player.width * 3.8)
         )
+        if landing_on_floor and scene.next_obstacle is not None:
+            obs = scene.next_obstacle
+            width = scene.cube_width or scene.player.width
+            if obs.left - scene.player.right <= width * 1.2 and any(
+                abs(surface.left - obs.left) <= 6
+                and abs(surface.y - obs.top) <= 6
+                and scene.feet_y <= surface.y - width * 0.25
+                and not any(
+                    spike.left < surface.right
+                    and spike.right > surface.left
+                    and abs(spike.bottom - surface.y) < width * 0.25
+                    for spike in scene.raised_obstacles
+                )
+                for surface in scene.platforms
+            ):
+                landing_on_floor = False
         self._previous_clearance = clearance
         takeoff = None
         low_platform_gaps = []
@@ -206,7 +235,9 @@ class ReactivePlayer:
             gap = min(gaps, default=None)
         elif low_platform_gaps:
             gap = min(low_platform_gaps) if gap is None else min(gap, *low_platform_gaps)
-        if (scene.grounded or platform is not None) and self._approaching_jump_pad(scene, height, gap):
+        if (
+            scene.grounded or platform is not None or landing_on_floor
+        ) and self._approaching_jump_pad(scene, height, gap, pads):
             self._previous_gap = None
             return False
         if takeoff is not None:
@@ -393,16 +424,39 @@ class ReactivePlayer:
             for orb in scene.jump_orbs
         )
 
+    def _effective_jump_pads(self, scene: Scene, presented_ms: float) -> tuple[Box, ...]:
+        if scene.player is None:
+            return scene.jump_pads
+        if scene.jump_pads:
+            ahead = min(
+                (pad for pad in scene.jump_pads if pad.right >= scene.player.left),
+                key=lambda pad: pad.left,
+                default=None,
+            )
+            if ahead is not None:
+                self._recent_pad = (ahead, presented_ms)
+            return scene.jump_pads
+        if self._recent_pad is not None:
+            pad, pad_ms = self._recent_pad
+            dt = presented_ms - pad_ms
+            if 0 < dt <= 90:
+                shift = round((scene.cube_width or scene.player.width) * 0.0105 * dt)
+                return (Box(pad.left - shift, pad.top, pad.width, pad.height),)
+            self._recent_pad = None
+        return ()
+
     @staticmethod
-    def _approaching_jump_pad(scene: Scene, surface_y: int | None, gap: int | None) -> bool:
-        if scene.player is None or surface_y is None or not scene.jump_pads:
+    def _approaching_jump_pad(
+        scene: Scene, surface_y: int | None, gap: int | None, pads: tuple[Box, ...],
+    ) -> bool:
+        if scene.player is None or surface_y is None or not pads:
             return False
         width = scene.cube_width or scene.player.width
         return any(
             abs(pad.bottom - surface_y) <= width * 0.30
             and -width * 0.35 <= pad.left - scene.player.right <= width * 1.9
             and (gap is None or (pad.left - scene.player.right) < gap)
-            for pad in scene.jump_pads
+            for pad in pads
         )
 
     @staticmethod
@@ -502,13 +556,16 @@ class ReactivePlayer:
         width = scene.cube_width or scene.player.width
         for surface in scene.platforms:
             drop = surface.y - height
-            gap = surface.left - edge
-            if width * 0.30 <= drop <= width * 3.5 and -4 <= gap <= width * 2.8:
+            if (
+                width * 0.30 <= drop <= width * 5.5
+                and surface.left <= edge + width * 2.8
+                and surface.right > edge
+            ):
                 # The observed cube falls about 0.42 cube heights over one
-                # cube width of scroll when it walks off an edge.
-                landing_x = edge + (drop * width / 0.42) ** 0.5
+                # cube width of scroll after leaving the trailing edge.
+                landing_x = edge + width * 0.5 + (drop * width / 0.42) ** 0.5
                 if (
-                    surface.left - width * 0.2 < landing_x < surface.right - width * 0.2
+                    surface.left - width * 0.35 < landing_x < surface.right + width * 0.15
                     and not any(
                         abs(hazard.y - surface.y) < width * 0.14
                         and hazard.left < landing_x + width * 0.5

@@ -368,3 +368,35 @@ class VisionTests(unittest.TestCase):
         cv2.rectangle(banner, (320, 105), (500, 158), (0, 220, 255), -1)
         cv2.rectangle(banner, (310, 173), (322, 208), (245, 245, 245), -1)
         self.assertTrue(new_best_visible(banner))
+
+    def test_rejects_purple_outline_glint_as_pink_pad_and_pale_mirror_as_gravity_portal(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (240, 265), (262, 267), (160, 58, 192), -1)
+        cv2.rectangle(pixels, (360, 130), (406, 207), (130, 255, 255), 5)
+        cv2.rectangle(pixels, (450, 130), (496, 207), (55, 255, 255), 5)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.jump_pads, ())
+        self.assertEqual(
+            [(portal.kind, portal.box.left) for portal in scene.gravity_portals],
+            [("gravity_up", 447)],
+        )
+
+    def test_detects_two_block_tall_pillar_on_raised_platform(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (260, 242), (460, 260), (20, 10, 15), -1)
+        cv2.rectangle(pixels, (260, 242), (460, 260), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (330, 175), (363, 241), (20, 10, 15), -1)
+        cv2.rectangle(pixels, (330, 175), (363, 241), (245, 245, 245), 1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(
+            any(325 <= box.left <= 335 and box.height >= 60 for box in scene.raised_obstacles),
+            scene.raised_obstacles,
+        )

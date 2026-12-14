@@ -533,7 +533,7 @@ def find_raised_obstacles(
 ) -> tuple[Box, ...]:
     obstacles = []
     for surface in platforms:
-        top = max(0, surface.y - round(cube_width * 1.8))
+        top = max(0, surface.y - round(cube_width * 2.4))
         end = surface.y - 3
         if end <= top:
             continue
@@ -543,8 +543,8 @@ def find_raised_obstacles(
             x, y, w, h = cv2.boundingRect(contour)
             if (
                 cube_width * 0.25 <= w <= cube_width * 3.6
-                and cube_width * 0.24 <= h <= cube_width * 1.15
-                and w >= h * 0.62
+                and cube_width * 0.24 <= h <= cube_width * 2.25
+                and w >= h * 0.38
                 and top + y + h >= surface.y - cube_width * 0.19
             ):
                 left = surface.left + x
@@ -654,8 +654,8 @@ def find_interactive_objects(
     portals: list[Portal] = []
     kernel = np.ones((3, 3), dtype=np.uint8)
     color_specs: tuple[tuple[bool, str | None, tuple[int, int, int], tuple[int, int, int]], ...] = (
-        (True, "gravity_up", (15, 95, 200), (36, 255, 255)),
-        (True, None, (142, 140, 180), (172, 255, 255)),
+        (True, "gravity_up", (15, 75, 210), (36, 255, 255)),
+        (True, None, (152, 175, 225), (172, 255, 255)),
         (True, None, (84, 155, 220), (104, 255, 255)),
         (False, "gravity_down", (92, 155, 180), (118, 255, 255)),
     )
@@ -668,7 +668,7 @@ def find_interactive_objects(
                 max(0, cy - half_eye) : min(height, cy + half_eye),
                 max(0, cx - half_eye) : min(width, cx + half_eye),
             ] = 0
-        if cv2.countNonZero(mask) < 25:
+        if cv2.countNonZero(mask) < 14:
             continue
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
         _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
@@ -681,6 +681,12 @@ def find_interactive_objects(
                 and h >= w * 1.15
                 and area >= w * h * 0.12
             ):
+                if portal_kind == "gravity_up":
+                    sat = hsv[top : top + h, left : left + w, 1][
+                        mask[top : top + h, left : left + w] > 0
+                    ]
+                    if sat.size == 0 or float(np.median(sat)) < 155.0:
+                        continue
                 portals.append(Portal(box, portal_kind))
                 continue
             if not allow_helper:
