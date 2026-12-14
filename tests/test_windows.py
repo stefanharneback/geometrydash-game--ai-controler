@@ -51,13 +51,17 @@ class WindowsGameTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_restart_discards_frames_queued_before_the_key_release(self) -> None:
         self.receive.side_effect = [Frame(self.raw, 900), Frame(self.raw, 1100)]
-        with patch("dashbot.envs.windows.time", return_value=1):
+        with patch("dashbot.envs.windows.monotonic", return_value=1.0):
             await self.game.reset()
 
         frame = await self.game.observe()
 
         self.assertEqual(frame.presented_ms, 1100)
         self.assertEqual(self.receive.await_count, 2)
+
+    def test_now_ms_uses_monotonic_clock(self) -> None:
+        with patch("dashbot.envs.windows.monotonic", return_value=12.5):
+            self.assertEqual(self.game.now_ms(), 12500.0)
 
     async def test_background_attempt_uses_only_the_geode_keyboard(self) -> None:
         keyboard = Mock(spec=GeodeKeyboard)

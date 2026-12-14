@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from time import monotonic
+from time import monotonic, time
 
 import cv2
 import numpy as np
@@ -66,6 +66,9 @@ class WebGame:
         else:
             await self._page.keyboard.up("Space")
         self._jump_held = held
+
+    def now_ms(self) -> float:
+        return time() * 1000
 
 
 @asynccontextmanager

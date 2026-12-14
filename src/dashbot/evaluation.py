@@ -1,5 +1,5 @@
 from pathlib import Path
-from time import monotonic, time
+from time import monotonic
 from typing import Protocol
 
 import cv2
@@ -68,7 +68,7 @@ async def run_attempt(
             frame_height, frame_width = frame.pixels.shape[:2]
             x = scene.player.center_x if scene.player is not None else None
             camera_locked = last_x is not None and last_x >= frame_width * 0.29
-            frame_age_ms = time() * 1000 - frame.presented_ms
+            frame_age_ms = game.now_ms() - frame.presented_ms
             if (
                 camera_locked
                 and x is not None
@@ -117,7 +117,7 @@ async def run_attempt(
                             "obstacle_gap_px": scene.obstacle_gap,
                             "frame_age_ms": round(frame_age_ms, 2),
                             "frame_to_key_ms": round(
-                                time() * 1000 - frame.presented_ms, 2
+                                game.now_ms() - frame.presented_ms, 2
                             ),
                             "landed": False,
                         }
@@ -144,6 +144,7 @@ async def run_attempt(
         "tracked_frames": tracked_frames,
         "tracked_seconds": round(tracked_ms / 1000, 3),
         "landed_jumps": landed_jumps,
+        "frame_to_key_samples": len(latencies),
         "frame_to_key_p95_ms": round(float(np.percentile(latencies, 95)), 2)
         if latencies
         else None,

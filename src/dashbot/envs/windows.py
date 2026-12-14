@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from ctypes import wintypes
 from pathlib import PureWindowsPath
-from time import monotonic, time
+from time import monotonic
 
 import cv2
 
@@ -265,7 +265,7 @@ class WindowsGame:
                 await asyncio.sleep(0.04)
             finally:
                 self._key_event(RESTART, False)
-        self._capture_after_ms = time() * 1000
+        self._capture_after_ms = self.now_ms()
 
     async def observe(self) -> Frame:
         self._require_window()
@@ -300,6 +300,9 @@ class WindowsGame:
         self._key_event(SPACE, held)
         self._jump_held = held
 
+    def now_ms(self) -> float:
+        return monotonic() * 1000
+
 
 @asynccontextmanager
 async def open_window_game(
@@ -329,7 +332,7 @@ async def open_window_game(
 
     @capture.event
     def on_frame_arrived(frame, _control) -> None:
-        received_ms = time() * 1000
+        received_ms = monotonic() * 1000
         loop.call_soon_threadsafe(publish, Frame(frame.frame_buffer.copy(), received_ms))
 
     @capture.event
