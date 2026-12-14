@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock, call, patch
 import numpy as np
 
 from dashbot.envs.windows import (
-    GEODE_READY, RESTART, SPACE, GeodeKeyboard, WindowsDesktop, WindowsGame,
+    GEODE_READY, GEODE_START_LEVEL_KEY, RESTART, SPACE, GeodeKeyboard, WindowsDesktop, WindowsGame,
 )
 from dashbot.game import Frame, ObservationUnavailable
 
@@ -126,3 +126,24 @@ class GeodeKeyboardTests(unittest.TestCase):
 
         desktop.user.SendMessageTimeoutW.assert_not_called()
         desktop.key_event.assert_not_called()
+
+    def test_starts_stereo_madness_with_legacy_message_and_other_levels_by_id(self) -> None:
+        desktop = Mock()
+        desktop.window_pid.return_value = 1
+        desktop.user.FindWindowExW.return_value = 789
+        with patch.object(GeodeKeyboard, "_send", side_effect=[GEODE_READY, 3]) as send:
+            keyboard = GeodeKeyboard(desktop, 123, 1)
+            self.assertTrue(keyboard.start_requested_level())
+        self.assertEqual(send.call_args_list, [call(0, 0), call(0, -3, 6500)])
+
+        with patch.object(GeodeKeyboard, "_send", side_effect=[GEODE_READY, 3]) as send:
+            keyboard = GeodeKeyboard(desktop, 123, 2)
+            self.assertTrue(keyboard.start_requested_level())
+        self.assertEqual(
+            send.call_args_list, [call(0, 0), call(GEODE_START_LEVEL_KEY, 2, 6500)],
+        )
+
+        with patch.object(GeodeKeyboard, "_send", side_effect=[GEODE_READY, -1]):
+            keyboard = GeodeKeyboard(desktop, 123, 3)
+            with self.assertRaisesRegex(RuntimeError, "Rebuild and reinstall"):
+                keyboard.start_requested_level()

@@ -136,12 +136,34 @@ class CliRunTests(unittest.IsolatedAsyncioTestCase):
                 self._args(backend="steam", steam_background=True, steam_level="stereo-madness")
             )
 
-        open_steam.assert_called_once_with(background=True, start_stereo_madness=True)
+        open_steam.assert_called_once_with(background=True, start_level_id=1)
         self.assertEqual(report["steam_input"], "geode")
         self.assertEqual(report["steam_level"], "stereo-madness")
+        self.assertEqual(report["steam_level_id"], 1)
         self.assertIsNone(report["browser_version"])
         self.assertIsNone(report["game_url"])
         self.assertIsNone(report["channel"])
+
+    async def test_run_steam_accepts_new_classic_levels(self) -> None:
+        for slug, level_id in (("back-on-track", 2), ("polargeist", 3)):
+            with self.subTest(slug=slug):
+                game = Mock(spec=[])
+                open_steam = Mock(return_value=_fake_game_context(game))
+                with (
+                    patch("dashbot.envs.windows.open_steam_game", open_steam),
+                    patch(
+                        "dashbot.cli.run_attempt",
+                        AsyncMock(return_value={"outcome": "time_limit", "jumps": []}),
+                    ),
+                    patch("dashbot.cli._git_status", return_value=("def456", False)),
+                ):
+                    report = await cli.run(
+                        self._args(backend="steam", steam_background=True, steam_level=slug)
+                    )
+
+                open_steam.assert_called_once_with(background=True, start_level_id=level_id)
+                self.assertEqual(report["steam_level"], slug)
+                self.assertEqual(report["steam_level_id"], level_id)
 
     async def test_run_with_model_computes_checkpoint_sha256(self) -> None:
         with TemporaryDirectory() as root_str:

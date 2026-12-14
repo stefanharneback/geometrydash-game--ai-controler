@@ -5,6 +5,7 @@
 
 #define INPUT_MESSAGE (WM_APP + 0x41)
 #define INPUT_READY 0x44504254L
+#define START_LEVEL_KEY 0x100
 
 static const wchar_t window_class[] = L"Dashbot.GeometryDash.Input.1";
 
@@ -35,7 +36,7 @@ static bool supported_build(HMODULE game) {
         && pe->OptionalHeader.SizeOfImage == 0x00c9d000;
 }
 
-static bool start_stereo_madness(void) {
+static bool start_main_level(int level_id) {
     // Windows addresses from the Geode bindings for Geometry Dash 2.2091.
     LevelManager level_manager = (LevelManager)(game_base + 0x219280);
     GetMainLevel get_main_level = (GetMainLevel)(game_base + 0x21bba0);
@@ -45,7 +46,7 @@ static bool start_stereo_madness(void) {
     if (!director || !manager) {
         return false;
     }
-    void *level = get_main_level(manager, 1, false);
+    void *level = get_main_level(manager, level_id, false);
     void *scene = level ? play_scene(level, false) : NULL;
     return scene && replace_scene(director, scene);
 }
@@ -58,7 +59,10 @@ static LRESULT CALLBACK handle_message(HWND window, UINT message, WPARAM key, LP
         return INPUT_READY;
     }
     if (key == 0 && value == -3) {
-        return start_stereo_madness() ? 3 : -3;
+        return start_main_level(1) ? 3 : -3;
+    }
+    if (key == START_LEVEL_KEY && value >= 1 && value <= 22) {
+        return start_main_level((int)value) ? 3 : -3;
     }
     if ((key != VK_SPACE && key != 'R') || (value != 0 && value != 1)) {
         return -1;

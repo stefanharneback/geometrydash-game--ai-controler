@@ -17,6 +17,7 @@ from dashbot.agents.reactive import ReactivePlayer
 from dashbot.envs.web import DEMO_URL, open_web_game
 from dashbot.evaluation import run_attempt
 from dashbot.game import VIEWPORT
+from dashbot.levels import STEAM_LEVELS
 
 
 def _git_status() -> tuple[str | None, bool | None]:
@@ -59,12 +60,13 @@ async def run(args: argparse.Namespace) -> dict:
         controller = "learning"
         if args.model is not None:
             network = load_checkpoint(args.model)
+    selected_level = STEAM_LEVELS[args.steam_level] if args.steam_level is not None else None
     if args.backend == "steam":
         from dashbot.envs.windows import open_steam_game
 
         game_context = open_steam_game(
             background=args.steam_background,
-            start_stereo_madness=args.steam_level == "stereo-madness",
+            start_level_id=selected_level.level_id if selected_level is not None else None,
         )
     else:
         game_context = open_web_game(channel=args.channel, headed=args.headed)
@@ -112,6 +114,7 @@ async def run(args: argparse.Namespace) -> dict:
         **({} if is_web else {
             "steam_input": "geode" if args.steam_background else "foreground",
             "steam_level": args.steam_level,
+            "steam_level_id": selected_level.level_id if selected_level is not None else None,
         }),
         "controller": controller,
         "checkpoint": str(args.model) if args.model is not None else None,
@@ -142,8 +145,8 @@ def main() -> int:
         help="Send Steam input through the Dashbot Geode mod without focusing the game.",
     )
     parser.add_argument(
-        "--steam-level", choices=("stereo-madness",),
-        help="Start this level through the background Steam adapter.",
+        "--steam-level", choices=tuple(STEAM_LEVELS),
+        help="Start this built-in classic level through the background Steam adapter.",
     )
     parser.add_argument("--attempts", type=int, default=1)
     parser.add_argument("--seconds", type=float, default=10, help="Time limit per attempt.")

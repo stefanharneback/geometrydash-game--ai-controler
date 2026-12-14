@@ -80,10 +80,13 @@ named level command.
 & .\.venv\Scripts\dashbot.exe --backend steam --steam-background --steam-level stereo-madness --seconds 10
 ```
 
-With `--steam-level stereo-madness`, the mod opens the level at the start of
-each attempt. To play a level already open in normal mode, omit `--steam-level`
-and the adapter restarts it with R. The mod dispatches input inside the game
-while Dashbot reads the same window capture and times its jumps from pixels.
+With `--steam-level <slug>` (such as `stereo-madness`, `back-on-track` or
+`polargeist`), the mod opens that built-in classic level at the start of each
+attempt; levels beyond Stereo Madness require rebuilding and reinstalling
+`dashbot.background-input.geode` (`1.1.0`). To play a level already open in
+normal mode, omit `--steam-level` and the adapter restarts it with R. The mod
+dispatches input inside the game while Dashbot reads the same window capture
+and times its jumps from pixels.
 
 Run reports, captured frames and trained checkpoints live in external run
 storage. Bring the relevant run folders and their manifests when comparing

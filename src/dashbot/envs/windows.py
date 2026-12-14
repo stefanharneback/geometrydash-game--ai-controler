@@ -20,6 +20,7 @@ DWMWA_EXTENDED_FRAME_BOUNDS = 9
 GEODE_WINDOW_CLASS = "Dashbot.GeometryDash.Input.1"
 GEODE_MESSAGE = 0x8000 + 0x41
 GEODE_READY = 0x44504254
+GEODE_START_LEVEL_KEY = 0x100
 
 
 class _MouseInput(ctypes.Structure):
@@ -178,11 +179,20 @@ class WindowsDesktop:
 
 
 class GeodeKeyboard:
-    def __init__(self, desktop: WindowsDesktop, hwnd: int, start_stereo_madness: bool) -> None:
+    def __init__(
+        self, desktop: WindowsDesktop, hwnd: int, start_level: int | bool | None = None,
+    ) -> None:
         self.desktop = desktop
         self.hwnd = hwnd
         self.pid = desktop.window_pid(hwnd)
-        self.start_stereo_madness = start_stereo_madness
+        if start_level is True:
+            self.start_level_id: int | None = 1
+        elif start_level is False or start_level is None:
+            self.start_level_id = None
+        elif isinstance(start_level, int) and 1 <= start_level <= 22:
+            self.start_level_id = start_level
+        else:
+            raise ValueError(f"Unsupported Steam main level ID: {start_level!r}")
         find_window = desktop.user.FindWindowExW
         find_window.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
         find_window.restype = wintypes.HWND
@@ -227,10 +237,20 @@ class GeodeKeyboard:
             raise RuntimeError("The Dashbot Geode mod could not dispatch the key.")
 
     def start_requested_level(self) -> bool:
-        if not self.start_stereo_madness:
+        if self.start_level_id is None:
             return False
-        if self._send(0, -3, 6500) != 3:
-            raise RuntimeError("The Geode mod could not start Stereo Madness on this game build.")
+        if self.start_level_id == 1:
+            result = self._send(0, -3, 6500)
+        else:
+            result = self._send(GEODE_START_LEVEL_KEY, self.start_level_id, 6500)
+        if result == -1:
+            raise RuntimeError(
+                "Rebuild and reinstall dashbot.background-input.geode to start levels beyond Stereo Madness."
+            )
+        if result != 3:
+            raise RuntimeError(
+                f"The Geode mod could not start level {self.start_level_id} on this game build."
+            )
         return True
 
 
@@ -353,12 +373,12 @@ async def open_window_game(
 
 @asynccontextmanager
 async def open_steam_game(
-    *, background: bool = False, start_stereo_madness: bool = False,
+    *, background: bool = False, start_level_id: int | None = None,
 ) -> AsyncIterator[WindowsGame]:
     if sys.platform != "win32":
         raise RuntimeError("The Steam adapter requires Windows.")
     desktop = WindowsDesktop()
     hwnd = desktop.geometry_dash_window()
-    keyboard = GeodeKeyboard(desktop, hwnd, start_stereo_madness) if background else None
+    keyboard = GeodeKeyboard(desktop, hwnd, start_level_id) if background else None
     async with open_window_game(desktop, hwnd, keyboard=keyboard) as game:
         yield game
