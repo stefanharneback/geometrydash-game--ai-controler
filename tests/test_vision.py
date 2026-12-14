@@ -220,3 +220,60 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(len(scene.jump_orbs), 1)
         self.assertEqual(scene.jump_pads, ())
         self.assertAlmostEqual(scene.jump_orbs[0].center_x, 310, delta=2)
+
+    def test_detects_strongly_tinted_cyan_floor_line(self) -> None:
+        pixels = np.full((360, 640, 3), (90, 20, 70), dtype=np.uint8)
+        cv2.line(pixels, (0, 260), (639, 260), (250, 230, 20), 1)
+        cv2.rectangle(pixels, (220, 229), (250, 258), (0, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.floor_y, 260)
+        self.assertTrue(scene.grounded)
+
+    def test_detects_pink_and_cyan_jump_pads_and_orbs(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (200, 256), (232, 267), (220, 40, 255), -1)
+        cv2.rectangle(pixels, (280, 256), (312, 267), (255, 230, 20), -1)
+        cv2.circle(pixels, (380, 180), 14, (220, 40, 255), -1)
+        cv2.circle(pixels, (460, 175), 14, (255, 230, 20), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_pads), 2)
+        self.assertEqual(len(scene.jump_orbs), 2)
+        self.assertEqual(scene.obstacles, ())
+
+    def test_detects_yellow_and_blue_gravity_portals(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (300, 155), (328, 240), (0, 230, 255), -1)
+        cv2.rectangle(pixels, (420, 155), (448, 240), (255, 160, 20), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(
+            [(portal.kind, portal.box.left) for portal in scene.gravity_portals],
+            [("gravity_up", 300), ("gravity_down", 420)],
+        )
+        self.assertEqual(scene.jump_pads, ())
+        self.assertEqual(scene.jump_orbs, ())
+
+    def test_canonicalizes_mirrored_scene_when_avatar_is_on_the_right(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (389, 237), (419, 266), (0, 245, 0), -1)
+        triangle = np.array([(330, 267), (344, 240), (358, 267)])
+        cv2.polylines(pixels, [triangle], True, (245, 245, 245), 2)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(scene.mirrored)
+        self.assertTrue(scene.grounded)
+        self.assertAlmostEqual(scene.player.center_x, 235.5, delta=2)
+        self.assertIsNotNone(scene.obstacle_gap)
+        self.assertGreaterEqual(scene.obstacle_gap, 25)
+        self.assertLessEqual(scene.obstacle_gap, 40)

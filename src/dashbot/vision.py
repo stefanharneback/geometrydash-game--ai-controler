@@ -37,6 +37,12 @@ class Surface:
 
 
 @dataclass(frozen=True, slots=True)
+class Portal:
+    box: Box
+    kind: str
+
+
+@dataclass(frozen=True, slots=True)
 class Scene:
     player: Box | None
     floor_y: int | None
@@ -52,6 +58,8 @@ class Scene:
     flight_obstacles: tuple[Box, ...] = ()
     jump_pads: tuple[Box, ...] = ()
     jump_orbs: tuple[Box, ...] = ()
+    mirrored: bool = False
+    gravity_portals: tuple[Portal, ...] = ()
 
     @property
     def feet_y(self) -> float | None:
@@ -245,30 +253,39 @@ def _completion_banner_visible(pixels: NDArray[np.uint8]) -> bool:
     )
 
 
-def analyze(pixels: NDArray[np.uint8]) -> Scene:
-    height, width = pixels.shape[:2]
-    cube_width = width * 0.052
-    white = cv2.inRange(pixels, (165, 155, 140), (255, 255, 255))
-    # Bright blue-green particles can join the outlines of nearby platforms.
-    blue, green_channel, red = cv2.split(pixels)
-    green_excess = cv2.subtract(green_channel, cv2.max(blue, red))
-    blue_excess = cv2.subtract(blue, red)
-    white[(green_excess >= 16) & (blue_excess >= 28)] = 0
-    floor_top = round(height * 0.62)
-    span = np.ones((1, round(width * 0.43)), dtype=np.uint8)
-    floor_lines = cv2.morphologyEx(white[floor_top:], cv2.MORPH_OPEN, span)
-    floor_rows = np.flatnonzero(floor_lines.any(axis=1))
-    if not floor_rows.size:
-        # The long floor edge can take on the level's red or purple tint.
-        floor_outline = cv2.inRange(pixels[floor_top:], (96, 86, 83), (255, 255, 255))
-        floor_lines = cv2.morphologyEx(floor_outline, cv2.MORPH_OPEN, span)
-        floor_rows = np.flatnonzero(floor_lines.any(axis=1))
-    floor_y = floor_top + int(floor_rows[-1]) if floor_rows.size else None
-    floor_span = None
-    if floor_y is not None:
-        spans = runs(floor_lines[floor_y - floor_top] != 0, floor_y)
-        floor_span = max(spans, key=lambda span: span.right - span.left)
+def _find_horizontal_boundary(
+    region: NDArray[np.uint8],
+    white_region: NDArray[np.uint8],
+    span: NDArray[np.uint8],
+    *,
+    pick_last: bool,
+) -> tuple[int | None, NDArray[np.uint8]]:
+    lines = cv2.morphologyEx(white_region, cv2.MORPH_OPEN, span)
+    rows = np.flatnonzero(lines.any(axis=1))
+    if not rows.size:
+        # The long floor/ceiling edge can take on the level's red or purple tint.
+        outline = cv2.inRange(region, (96, 86, 83), (255, 255, 255))
+        lines = cv2.morphologyEx(outline, cv2.MORPH_OPEN, span)
+        rows = np.flatnonzero(lines.any(axis=1))
+    if not rows.size:
+        # Strongly saturated lines (cyan/magenta/yellow) fail BGR lower-bound checks.
+        brightness = region.max(axis=2)
+        ridge = cv2.morphologyEx(brightness, cv2.MORPH_TOPHAT, np.ones((5, 1), dtype=np.uint8))
+        saturated = ((ridge >= 45) & (brightness >= 150)).astype(np.uint8) * 255
+        lines = cv2.morphologyEx(saturated, cv2.MORPH_OPEN, span)
+        rows = np.flatnonzero(lines.any(axis=1))
+    if not rows.size:
+        return None, lines
+    return int(rows[-1] if pick_last else rows[0]), lines
 
+
+def _find_player(
+    pixels: NDArray[np.uint8],
+    width: int,
+    cube_width: float,
+    *,
+    strict_center: bool = False,
+) -> tuple[Box | None, bool]:
     player_region = pixels[:, : round(width * 0.46)]
     player_hsv = cv2.cvtColor(player_region, cv2.COLOR_BGR2HSV)
     # Include the lime avatar observed in the Steam build.
@@ -294,6 +311,45 @@ def analyze(pixels: NDArray[np.uint8]) -> Scene:
         if ship is not None:
             player = ship
             flying = True
+    if strict_center and (
+        player is None or abs(player.center_x - width * 0.368) > cube_width * 0.28
+    ):
+        return None, False
+    return player, flying
+
+
+def analyze(pixels: NDArray[np.uint8]) -> Scene:
+    scene = _analyze_canonical(pixels, mirrored=False)
+    if scene.player is None:
+        width = pixels.shape[1]
+        flipped = cv2.flip(pixels, 1)
+        mirrored_player, _ = _find_player(flipped, width, width * 0.052, strict_center=True)
+        if mirrored_player is not None:
+            return _analyze_canonical(flipped, mirrored=True)
+    return scene
+
+
+def _analyze_canonical(pixels: NDArray[np.uint8], *, mirrored: bool) -> Scene:
+    height, width = pixels.shape[:2]
+    cube_width = width * 0.052
+    white = cv2.inRange(pixels, (165, 155, 140), (255, 255, 255))
+    # Bright blue-green particles can join the outlines of nearby platforms.
+    blue, green_channel, red = cv2.split(pixels)
+    green_excess = cv2.subtract(green_channel, cv2.max(blue, red))
+    blue_excess = cv2.subtract(blue, red)
+    white[(green_excess >= 16) & (blue_excess >= 28)] = 0
+    floor_top = round(height * 0.62)
+    span = np.ones((1, round(width * 0.43)), dtype=np.uint8)
+    floor_offset, floor_lines = _find_horizontal_boundary(
+        pixels[floor_top:], white[floor_top:], span, pick_last=True,
+    )
+    floor_y = floor_top + floor_offset if floor_offset is not None else None
+    floor_span = None
+    if floor_y is not None:
+        spans = runs(floor_lines[floor_y - floor_top] != 0, floor_y)
+        floor_span = max(spans, key=lambda span: span.right - span.left)
+
+    player, flying = _find_player(pixels, width, cube_width)
 
     obstacles = []
     if floor_y is not None:
@@ -324,12 +380,13 @@ def analyze(pixels: NDArray[np.uint8]) -> Scene:
         if flying and player is not None
         else ()
     )
+    gravity_portals = find_gravity_portals(pixels, cube_width, player)
     landing_surfaces = (*platforms, floor_span) if floor_span is not None else platforms
     floor_hazards = find_dark_hazards(pixels, landing_surfaces, cube_width)
     return Scene(
         player, floor_y, tuple(sorted(obstacles, key=lambda box: box.left)),
         platforms, cube_width, raised_obstacles, flying, height, floor_span, floor_hazards,
-        ceiling_y, flight_obstacles, jump_pads, jump_orbs,
+        ceiling_y, flight_obstacles, jump_pads, jump_orbs, mirrored, gravity_portals,
     )
 
 
@@ -462,13 +519,10 @@ def find_ceiling_y(pixels: NDArray[np.uint8], white: NDArray[np.uint8]) -> int |
     height, width = pixels.shape[:2]
     ceiling_bottom = round(height * 0.35)
     span = np.ones((1, round(width * 0.43)), dtype=np.uint8)
-    ceiling_lines = cv2.morphologyEx(white[:ceiling_bottom], cv2.MORPH_OPEN, span)
-    rows = np.flatnonzero(ceiling_lines.any(axis=1))
-    if not rows.size:
-        ceiling_outline = cv2.inRange(pixels[:ceiling_bottom], (96, 86, 83), (255, 255, 255))
-        ceiling_lines = cv2.morphologyEx(ceiling_outline, cv2.MORPH_OPEN, span)
-        rows = np.flatnonzero(ceiling_lines.any(axis=1))
-    return int(rows[0]) if rows.size else None
+    row, _ = _find_horizontal_boundary(
+        pixels[:ceiling_bottom], white[:ceiling_bottom], span, pick_last=False,
+    )
+    return row
 
 
 def find_flight_obstacles(
@@ -523,43 +577,80 @@ def find_jump_helpers(
 ) -> tuple[tuple[Box, ...], tuple[Box, ...]]:
     height, width = pixels.shape[:2]
     hsv = cv2.cvtColor(pixels, cv2.COLOR_BGR2HSV)
-    yellow = cv2.inRange(hsv, (16, 150, 180), (36, 255, 255))
-    if player is not None:
-        yellow[
-            max(0, player.top - 2) : min(height, player.bottom + 2),
-            max(0, player.left - 2) : min(width, player.right + 2),
-        ] = 0
-    yellow = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
     surfaces = [*platforms]
     if floor_y is not None:
         surfaces.append(Surface(0, width, floor_y))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(yellow)
     pads: list[Box] = []
     orbs: list[Box] = []
-    for left, top, w, h, area in stats[1:].tolist():
-        box = Box(left, top, w, h)
-        on_surface = any(
-            surface.left - cube_width * 0.2 <= box.center_x <= surface.right + cube_width * 0.2
-            and abs(box.bottom - surface.y) <= cube_width * 0.30
-            for surface in surfaces
-        )
-        if (
-            on_surface
-            and cube_width * 0.45 <= w <= cube_width * 1.8
-            and cube_width * 0.14 <= h <= cube_width * 0.65
-            and w >= h * 1.4
-            and area >= w * h * 0.25
-        ):
-            pads.append(box)
-        elif (
-            not on_surface
-            and cube_width * 0.55 <= w <= cube_width * 1.65
-            and cube_width * 0.55 <= h <= cube_width * 1.65
-            and 0.65 <= w / h <= 1.5
-            and area >= w * h * 0.22
-        ):
-            orbs.append(box)
+    kernel = np.ones((3, 3), dtype=np.uint8)
+    color_ranges = (
+        ((16, 150, 180), (36, 255, 255)),
+        ((142, 140, 180), (172, 255, 255)),
+        ((88, 155, 195), (108, 255, 255)),
+    )
+    for lo, hi in color_ranges:
+        mask = cv2.inRange(hsv, lo, hi)
+        if player is not None:
+            mask[
+                max(0, player.top - 2) : min(height, player.bottom + 2),
+                max(0, player.left - 2) : min(width, player.right + 2),
+            ] = 0
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        for left, top, w, h, area in stats[1:].tolist():
+            box = Box(left, top, w, h)
+            on_surface = any(
+                surface.left - cube_width * 0.2 <= box.center_x <= surface.right + cube_width * 0.2
+                and abs(box.bottom - surface.y) <= cube_width * 0.30
+                for surface in surfaces
+            )
+            if (
+                on_surface
+                and cube_width * 0.45 <= w <= cube_width * 1.8
+                and cube_width * 0.14 <= h <= cube_width * 0.65
+                and w >= h * 1.4
+                and area >= w * h * 0.25
+            ):
+                pads.append(box)
+            elif (
+                not on_surface
+                and cube_width * 0.55 <= w <= cube_width * 1.65
+                and cube_width * 0.55 <= h <= cube_width * 1.65
+                and 0.65 <= w / h <= 1.5
+                and area >= w * h * 0.22
+            ):
+                orbs.append(box)
     return (
         tuple(sorted(pads, key=lambda box: box.left)),
         tuple(sorted(orbs, key=lambda box: box.left)),
     )
+
+
+def find_gravity_portals(
+    pixels: NDArray[np.uint8], cube_width: float, player: Box | None,
+) -> tuple[Portal, ...]:
+    height, width = pixels.shape[:2]
+    hsv = cv2.cvtColor(pixels, cv2.COLOR_BGR2HSV)
+    kernel = np.ones((3, 3), dtype=np.uint8)
+    portals: list[Portal] = []
+    for kind, lo, hi in (
+        ("gravity_up", (16, 150, 180), (36, 255, 255)),
+        ("gravity_down", (92, 155, 180), (118, 255, 255)),
+    ):
+        mask = cv2.inRange(hsv, lo, hi)
+        if player is not None:
+            mask[
+                max(0, player.top - 2) : min(height, player.bottom + 2),
+                max(0, player.left - 2) : min(width, player.right + 2),
+            ] = 0
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        for left, top, w, h, area in stats[1:].tolist():
+            if (
+                h >= cube_width * 1.9
+                and cube_width * 0.45 <= w <= cube_width * 1.5
+                and h >= w * 1.45
+                and area >= w * h * 0.25
+            ):
+                portals.append(Portal(Box(left, top, w, h), kind))
+    return tuple(sorted(portals, key=lambda portal: portal.box.left))
