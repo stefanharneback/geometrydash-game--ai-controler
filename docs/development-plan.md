@@ -105,9 +105,98 @@ On the Windows host, first repeat the short web opening check, then measure
 frame delivery, restart and visible jump response in Steam with the game in
 the foreground. Record the Steam build, capture settings and result frame.
 The avatar in the guest pilot had a lime hue around 45–46 on the OpenCV scale.
-The current detector expects 55–67, so use the host frames to verify and
-calibrate tracking. Keep the pilot's capture scripts and manifest with the
-other run evidence. Measure capture cadence independently of the player
-detector when comparing the two machines. Use Back on Track and Polargeist
-to test transfer once the shared evaluator recognizes Steam gameplay and
-results reliably.
+The original detector expected 55–67. Measure capture cadence independently
+of the player detector when comparing the two machines.
+
+## Steam on the Windows host
+
+The windowed pilot on Steam build `26002420` measured a player hue of 45 in
+the captured frame. With the adjusted green range, run
+`steam-host-20261208T092814Z-7393c1` processed 485 frames in ten seconds,
+tracked the player in 476 frames and observed eight landings.
+
+Run `steam-five-20261208T092919Z-59a25f` scheduled five attempts with a
+115-second limit. The first reached a visible **New Best! 80%** panel. The
+second reached the time limit. The game lost foreground focus in the third
+attempt and the last two ended at reset. The batch recorded zero confirmed
+clears. Across 13,236 processed frames the evaluator averaged 48.48 frames
+per second. The 95th percentile from the Windows capture callback to input
+acknowledgement was 14.27 milliseconds across 623 Space presses.
+
+In runs two and three, the opening sequence of jump timings and obstacle gaps
+appears again about 72 and 71 seconds after it first appeared. The evaluator
+reported a single attempt each time. This is evidence that Steam can restart
+the level without ending the evaluator's attempt.
+
+Run `steam-restarts-20261208T094517Z-45f27e` captured a collision and the
+transition from **Attempt 291** to **Attempt 292**. The new banner appeared
+before the cube was visible again. On replay, the original evaluator kept
+reading until the recording ended. The updated evaluator reported
+`player_restarted` at frame 71, when it first recognized the new banner.
+Synthetic tests cover the opening banner and a later reappearance.
+
+Run `steam-restart-check-20261208T095246Z-f791fa` verified five consecutive
+foreground attempts with jump input withheld. Each attempt captured the
+opening banner and the banner for the next attempt after the collision.
+Dashbot reported `player_restarted` in all five cases, after 2.67–2.69 seconds.
+The five ten-second Edge opening checks each recorded seven landings. Run
+`web-restart-regression-20261208T095528Z-c09712` confirmed a full clear in Edge
+with the visible **Level Complete!** panel.
+
+Run `steam-late-trace-20261208T102559Z-ad4b4b` retained the last 4.5 seconds
+of three foreground attempts. The first two showed **Level Complete!**. The
+evaluator missed the Steam panel because its header and title are higher
+than in the browser. The updated detector found both Steam result panels
+on replay and still recognized the saved Edge result. The third attempt
+fell into the spike gap before the next suspended platform, near the
+previous 80% failure.
+
+Four follow-up attempts with the updated detector ended with an observed
+restart. Three reached the late platform section at about 70 seconds, and
+one ended at 55 seconds. In the retained failures the controller released
+Space on approach to the upper platform. It had classified a lower outline
+as a reachable step despite detections of spikes near the projected landing.
+
+The step-down check now rejects a landing over detected floor hazards.
+In run `spike-gap-replay-20261209T094349Z`, the adjusted controller held Space
+84–119 ms longer across four recorded failures. Run
+`web-spike-gap-20261209T094307Z` completed Stereo Madness in Edge with the
+adjustment and captured the **Level Complete!** panel. Repeat the
+five-attempt Steam batch and confirm that a visible clear also produces
+`completed` in the report. Then test Back on Track and Polargeist.
+
+## Background input on the Windows host
+
+The Steam adapter can target a windowed game through the local Dashbot Geode
+mod. The mod dispatches Space and R inside the game and can open Stereo
+Madness before an attempt. Dashbot uses Windows Graphics Capture for the
+player, obstacles and outcome. This path was tested with Geometry Dash
+2.2091, Steam build `26002420` and Geode 6.1.0.
+
+In `steam-geode-cli-20261213T023922Z`, both attempts started from the CLI
+on display 2. Across 3,620 foreground samples during play, another window
+held focus. The evaluator reported a restart at 90.92 and 91.16 seconds.
+The timing sample from capture callback to input acknowledgement yielded
+95th percentiles of 31.77 and 41.30 milliseconds.
+
+The diagnostic run `steam-geode-cli-20261213T023922Z-late-retry` saved the
+last 15 seconds of a repeat attempt. It showed the **Level Complete!**
+banner before the panel slid in. Input continued, returning the game to
+**Attempt 1**. The completion detector now recognizes the banner before
+the replay button becomes available.
+
+Run `steam-geode-cli-20261213T023922Z-finish` recorded a clear at 88.83
+seconds through
+`dashbot --backend steam --steam-background --steam-level stereo-madness`.
+The report says `completed` and the saved frame shows
+the banner. The game was windowed on display 2 and had no foreground
+focus in the 1,794 samples taken during the run.
+
+Run `steam-five-background--megf` cleared Stereo Madness in four of five
+normal-mode attempts with a 115-second limit and a 1600 x 900 client area on
+display 2. Clear times ranged from 88.81 to 88.84 seconds. The second
+attempt restarted at 56.42 seconds. All four clears have a saved
+**Level Complete!** frame and a `completed` result. The game had no foreground
+focus in 8,208 samples. The 95th percentile from capture callback to input
+acknowledgement was 30.40 milliseconds across 1,034 presses. The run
+manifest and evidence are in the external run storage on V:.
