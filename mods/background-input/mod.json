@@ -1,0 +1,9 @@
+{
+  "geode": "6.1.0",
+  "gd": {"win": "2.2091"},
+  "version": "1.0.0",
+  "id": "dashbot.background-input",
+  "name": "Dashbot Background Input",
+  "developer": "Dashbot",
+  "description": "Deliver Dashbot jump and restart controls to windowed Geometry Dash."
+}

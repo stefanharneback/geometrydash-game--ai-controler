@@ -1,9 +1,9 @@
 # Dashbot
 
-Dashbot is a Python project for screen-based players in the official Geometry Dash
-web demo. The reactive player estimates the cube or ship position, platforms
-and obstacles from live frames. It uses recent frames to time Space presses
-and releases in Stereo Madness.
+Dashbot is a Python project for screen-based players in the official Geometry
+Dash web demo and the Windows Steam game. The reactive player estimates the
+cube or ship position, platforms and obstacles from live frames. It uses
+recent frames to time Space presses and releases in Stereo Madness.
 
 ## Run on Windows
 
@@ -58,6 +58,32 @@ capture callback through Windows accepting the key event. Check frame
 delivery, avatar tracking and a visible jump in the short attempt before
 evaluating full levels. See the [development plan](docs/development-plan.md)
 for the live VMware measurements and remaining Steam checks.
+
+### Play while another application has focus
+
+The background adapter supports Geometry Dash 2.2091 for Windows x64
+(Steam build `26002420`) with Geode 6.1.0. With
+[Zig 0.15.2](https://ziglang.org/download/) on PATH, build the local mod
+into an existing run directory (`$runDir`).
+
+```powershell
+$mod = Join-Path $runDir 'dashbot.background-input.geode'
+& .\.venv\Scripts\python.exe .\mods\background-input\build.py $mod
+```
+
+In the game folder, install [Geode 6.1.0](https://github.com/geode-sdk/geode/releases/tag/v6.1.0),
+copy the package to `geode/mods/` and restart the game. Keep the game
+windowed and visible. Use the main menu as the starting point for the
+named level command.
+
+```powershell
+& .\.venv\Scripts\dashbot.exe --backend steam --steam-background --steam-level stereo-madness --seconds 10
+```
+
+With `--steam-level stereo-madness`, the mod opens the level at the start of
+each attempt. To play a level already open in normal mode, omit `--steam-level`
+and the adapter restarts it with R. The mod dispatches input inside the game
+while Dashbot reads the same window capture and times its jumps from pixels.
 
 Run reports, captured frames and trained checkpoints live in external run
 storage. Bring the relevant run folders and their manifests when comparing

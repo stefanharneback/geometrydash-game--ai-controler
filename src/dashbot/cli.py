@@ -33,7 +33,10 @@ async def run(args: argparse.Namespace) -> dict:
     if args.backend == "steam":
         from dashbot.envs.windows import open_steam_game
 
-        game_context = open_steam_game()
+        game_context = open_steam_game(
+            background=args.steam_background,
+            start_stereo_madness=args.steam_level == "stereo-madness",
+        )
     else:
         game_context = open_web_game(channel=args.channel, headed=args.headed)
     async with game_context as game:
@@ -62,6 +65,10 @@ async def run(args: argparse.Namespace) -> dict:
         "channel": (args.channel or "chromium") if is_web else None,
         "headed": args.headed or not is_web,
         "frame_timestamp_source": "browser_presentation" if is_web else "windows_capture_callback",
+        **({} if is_web else {
+            "steam_input": "geode" if args.steam_background else "foreground",
+            "steam_level": args.steam_level,
+        }),
         "controller": controller,
         "checkpoint": str(args.model) if args.model is not None else None,
         "training": training,
@@ -74,6 +81,14 @@ def main() -> int:
     parser.add_argument("--backend", choices=("web", "steam"), default="web")
     parser.add_argument("--channel", choices=("msedge", "chrome"), help="Use an installed browser.")
     parser.add_argument("--headed", action="store_true", help="Show the browser window.")
+    parser.add_argument(
+        "--steam-background", action="store_true",
+        help="Send Steam input through the Dashbot Geode mod without focusing the game.",
+    )
+    parser.add_argument(
+        "--steam-level", choices=("stereo-madness",),
+        help="Start this level through the background Steam adapter.",
+    )
     parser.add_argument("--attempts", type=int, default=1)
     parser.add_argument("--seconds", type=float, default=10, help="Time limit per attempt.")
     parser.add_argument("--report", type=Path, help="Write the JSON report to a new file.")
@@ -88,6 +103,10 @@ def main() -> int:
     args = parser.parse_args()
     if args.backend == "steam" and (args.channel is not None or args.headed):
         parser.error("--channel and --headed apply to the web backend")
+    if args.steam_background and args.backend != "steam":
+        parser.error("--steam-background requires --backend steam")
+    if args.steam_level is not None and not args.steam_background:
+        parser.error("--steam-level requires --steam-background")
     if args.attempts < 1:
         parser.error("--attempts must be at least 1")
     if not math.isfinite(args.seconds) or args.seconds <= 0:

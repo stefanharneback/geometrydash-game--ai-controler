@@ -3,7 +3,9 @@ from unittest.mock import AsyncMock, Mock, call, patch
 
 import numpy as np
 
-from dashbot.envs.windows import RESTART, SPACE, WindowsDesktop, WindowsGame
+from dashbot.envs.windows import (
+    GEODE_READY, RESTART, SPACE, GeodeKeyboard, WindowsDesktop, WindowsGame,
+)
 from dashbot.game import Frame, ObservationUnavailable
 
 
@@ -56,3 +58,67 @@ class WindowsGameTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(frame.presented_ms, 1100)
         self.assertEqual(self.receive.await_count, 2)
+
+    async def test_background_attempt_uses_only_the_geode_keyboard(self) -> None:
+        keyboard = Mock(spec=GeodeKeyboard)
+        keyboard.available.return_value = True
+        keyboard.start_requested_level.return_value = False
+        self.desktop.focused.return_value = False
+        game = WindowsGame(self.desktop, 123, self.receive, keyboard)
+        await game.observe()
+        await game.reset()
+        await game.set_jump(True)
+        keyboard.available.return_value = False
+        with self.assertRaises(ObservationUnavailable):
+            await game.observe()
+        await game.set_jump(False)
+
+        self.desktop.focused.assert_not_called()
+        self.desktop.key_event.assert_not_called()
+        self.assertEqual(keyboard.key_event.call_args_list, [
+            call(RESTART, True), call(RESTART, False), call(SPACE, True), call(SPACE, False),
+        ])
+
+    async def test_background_level_selection_reopens_the_level_on_each_reset(self) -> None:
+        keyboard = Mock(spec=GeodeKeyboard)
+        keyboard.available.return_value = True
+        keyboard.start_requested_level.return_value = True
+        game = WindowsGame(self.desktop, 123, self.receive, keyboard)
+        await game.reset()
+        await game.reset()
+
+        self.assertEqual(keyboard.start_requested_level.call_count, 2)
+        keyboard.key_event.assert_not_called()
+
+    async def test_background_jump_can_be_released_after_a_lost_acknowledgement(self) -> None:
+        keyboard = Mock(spec=GeodeKeyboard)
+        keyboard.available.return_value = True
+        keyboard.key_event.side_effect = [RuntimeError("Timeout"), None]
+        game = WindowsGame(self.desktop, 123, self.receive, keyboard)
+        with self.assertRaisesRegex(RuntimeError, "Timeout"):
+            await game.set_jump(True)
+        await game.set_jump(False)
+
+        self.assertEqual(keyboard.key_event.call_args_list, [call(SPACE, True), call(SPACE, False)])
+
+
+class GeodeKeyboardTests(unittest.TestCase):
+    def test_selects_only_a_receiver_owned_by_the_game_process(self) -> None:
+        desktop = Mock()
+        desktop.window_pid.side_effect = {123: 1, 456: 2, 789: 1}.get
+        desktop.user.FindWindowExW.side_effect = [456, 789]
+        with patch.object(GeodeKeyboard, "_send", return_value=GEODE_READY) as send:
+            keyboard = GeodeKeyboard(desktop, 123, False)
+
+        self.assertEqual(keyboard.receiver, 789)
+        send.assert_called_once_with(0, 0)
+
+    def test_missing_mod_does_not_send_keyboard_input(self) -> None:
+        desktop = Mock()
+        desktop.window_pid.return_value = 1
+        desktop.user.FindWindowExW.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "Geode mod is missing"):
+            GeodeKeyboard(desktop, 123, False)
+
+        desktop.user.SendMessageTimeoutW.assert_not_called()
+        desktop.key_event.assert_not_called()

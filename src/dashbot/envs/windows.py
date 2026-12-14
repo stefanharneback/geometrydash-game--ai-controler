@@ -17,6 +17,9 @@ INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 DWMWA_EXTENDED_FRAME_BOUNDS = 9
+GEODE_WINDOW_CLASS = "Dashbot.GeometryDash.Input.1"
+GEODE_MESSAGE = 0x8000 + 0x41
+GEODE_READY = 0x44504254
 
 
 class _MouseInput(ctypes.Structure):
@@ -97,10 +100,13 @@ class WindowsDesktop:
             function.restype = result
             function.argtypes = arguments
 
-    def _executable(self, hwnd: int) -> str:
+    def window_pid(self, hwnd: int) -> int:
         pid = wintypes.DWORD()
         self.user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        process = self.kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        return pid.value
+
+    def _executable(self, hwnd: int) -> str:
+        process = self.kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, self.window_pid(hwnd))
         if not process:
             return ""
         try:
@@ -171,33 +177,98 @@ class WindowsDesktop:
             raise RuntimeError("Windows did not accept the requested keyboard event.")
 
 
+class GeodeKeyboard:
+    def __init__(self, desktop: WindowsDesktop, hwnd: int, start_stereo_madness: bool) -> None:
+        self.desktop = desktop
+        self.hwnd = hwnd
+        self.pid = desktop.window_pid(hwnd)
+        self.start_stereo_madness = start_stereo_madness
+        find_window = desktop.user.FindWindowExW
+        find_window.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+        find_window.restype = wintypes.HWND
+        self.send_message = desktop.user.SendMessageTimeoutW
+        self.send_message.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
+        ]
+        self.send_message.restype = ctypes.c_ssize_t
+        if not self.pid:
+            raise RuntimeError("The Geometry Dash window closed.")
+        receiver = find_window(ctypes.c_void_p(-3), None, GEODE_WINDOW_CLASS, None)
+        while receiver and desktop.window_pid(receiver) != self.pid:
+            receiver = find_window(ctypes.c_void_p(-3), receiver, GEODE_WINDOW_CLASS, None)
+        if not receiver:
+            raise RuntimeError("Dashbot's Geode mod is missing from the selected Geometry Dash process.")
+        self.receiver = receiver
+        if self._send(0, 0) != GEODE_READY:
+            raise RuntimeError("The Dashbot Geode mod version does not match this adapter.")
+
+    def available(self) -> bool:
+        user = self.desktop.user
+        return (
+            self.desktop.window_pid(self.hwnd) == self.pid
+            and bool(user.IsWindowVisible(self.hwnd))
+            and not user.IsIconic(self.hwnd)
+        )
+
+    def _send(self, key: int, value: int, timeout: int = 1000) -> int:
+        if self.desktop.window_pid(self.receiver) != self.pid:
+            raise RuntimeError("The Dashbot Geode input window closed.")
+        result = ctypes.c_size_t()
+        # Stop waiting if the receiver hangs or exits during delivery.
+        if not self.send_message(
+            self.receiver, GEODE_MESSAGE, key, value, 0x0023, timeout, ctypes.byref(result),
+        ):
+            raise RuntimeError("The Dashbot Geode mod did not acknowledge input.")
+        return ctypes.c_ssize_t(result.value).value
+
+    def key_event(self, key: int, held: bool) -> None:
+        if self._send(key, int(held)) not in (1, 2):
+            raise RuntimeError("The Dashbot Geode mod could not dispatch the key.")
+
+    def start_requested_level(self) -> bool:
+        if not self.start_stereo_madness:
+            return False
+        if self._send(0, -3, 6500) != 3:
+            raise RuntimeError("The Geode mod could not start Stereo Madness on this game build.")
+        return True
+
+
 class WindowsGame:
     def __init__(
         self, desktop: WindowsDesktop, hwnd: int,
         receive: Callable[[], Awaitable[Frame | None]],
+        keyboard: GeodeKeyboard | None = None,
     ) -> None:
         self.desktop = desktop
         self.hwnd = hwnd
         self.receive = receive
+        self._background_keyboard = keyboard
+        self._key_event = desktop.key_event if keyboard is None else keyboard.key_event
         self._jump_held = False
         self._capture_after_ms = 0.0
 
-    def _require_focus(self) -> None:
-        if not self.desktop.focused(self.hwnd):
+    def _require_window(self) -> None:
+        if self._background_keyboard is not None:
+            if not self._background_keyboard.available():
+                raise ObservationUnavailable("The game window was hidden, minimized or closed.")
+        elif not self.desktop.focused(self.hwnd):
             raise ObservationUnavailable("The game window lost foreground focus.")
 
     async def reset(self) -> None:
         await self.set_jump(False)
-        self._require_focus()
-        self.desktop.key_event(RESTART, True)
-        try:
-            await asyncio.sleep(0.04)
-        finally:
-            self.desktop.key_event(RESTART, False)
+        self._require_window()
+        keyboard = self._background_keyboard
+        if keyboard is None or not keyboard.start_requested_level():
+            try:
+                self._key_event(RESTART, True)
+                await asyncio.sleep(0.04)
+            finally:
+                self._key_event(RESTART, False)
         self._capture_after_ms = time() * 1000
 
     async def observe(self) -> Frame:
-        self._require_focus()
+        self._require_window()
         deadline = monotonic() + 3
         while True:
             try:
@@ -208,7 +279,7 @@ class WindowsGame:
                 raise ObservationUnavailable("Windows closed the game capture.")
             if frame.presented_ms >= self._capture_after_ms:
                 break
-        self._require_focus()
+        self._require_window()
         left, top, right, bottom = self.desktop.client_in_capture(self.hwnd)
         frame_height, frame_width = frame.pixels.shape[:2]
         if not (0 <= left < right <= frame_width and 0 <= top < bottom <= frame_height):
@@ -223,19 +294,23 @@ class WindowsGame:
         if held == self._jump_held:
             return
         if held:
-            self._require_focus()
-        self.desktop.key_event(SPACE, held)
+            self._require_window()
+            # Keep a release pending even if the acknowledgement is lost.
+            self._jump_held = True
+        self._key_event(SPACE, held)
         self._jump_held = held
 
 
 @asynccontextmanager
-async def open_window_game(desktop: WindowsDesktop, hwnd: int) -> AsyncIterator[WindowsGame]:
+async def open_window_game(
+    desktop: WindowsDesktop, hwnd: int, *, keyboard: GeodeKeyboard | None = None,
+) -> AsyncIterator[WindowsGame]:
     try:
         from windows_capture import WindowsCapture
     except ModuleNotFoundError as error:
         raise RuntimeError("Install the Dashbot windows extra to capture a Steam window.") from error
 
-    if not desktop.focused(hwnd):
+    if keyboard is None and not desktop.focused(hwnd):
         print("Focus the Geometry Dash window within 15 seconds.", file=sys.stderr)
         deadline = monotonic() + 15
         while not desktop.focused(hwnd):
@@ -262,7 +337,7 @@ async def open_window_game(desktop: WindowsDesktop, hwnd: int) -> AsyncIterator[
         loop.call_soon_threadsafe(publish, None)
 
     control = capture.start_free_threaded()
-    game = WindowsGame(desktop, hwnd, frames.get)
+    game = WindowsGame(desktop, hwnd, frames.get, keyboard)
     try:
         yield game
     finally:
@@ -274,9 +349,13 @@ async def open_window_game(desktop: WindowsDesktop, hwnd: int) -> AsyncIterator[
 
 
 @asynccontextmanager
-async def open_steam_game() -> AsyncIterator[WindowsGame]:
+async def open_steam_game(
+    *, background: bool = False, start_stereo_madness: bool = False,
+) -> AsyncIterator[WindowsGame]:
     if sys.platform != "win32":
         raise RuntimeError("The Steam adapter requires Windows.")
     desktop = WindowsDesktop()
-    async with open_window_game(desktop, desktop.geometry_dash_window()) as game:
+    hwnd = desktop.geometry_dash_window()
+    keyboard = GeodeKeyboard(desktop, hwnd, start_stereo_madness) if background else None
+    async with open_window_game(desktop, hwnd, keyboard=keyboard) as game:
         yield game
