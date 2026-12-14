@@ -48,6 +48,10 @@ class Scene:
     frame_height: int = 360
     floor_span: Surface | None = None
     floor_hazards: tuple[Surface, ...] = ()
+    ceiling_y: int | None = None
+    flight_obstacles: tuple[Box, ...] = ()
+    jump_pads: tuple[Box, ...] = ()
+    jump_orbs: tuple[Box, ...] = ()
 
     @property
     def feet_y(self) -> float | None:
@@ -309,11 +313,23 @@ def analyze(pixels: NDArray[np.uint8]) -> Scene:
     platforms = find_platforms(white, pixels, cube_width, player)
     platforms = tuple(surface for surface in platforms if surface.y != floor_y)
     raised_obstacles = find_raised_obstacles(white, pixels, platforms, cube_width)
+    jump_pads, jump_orbs = find_jump_helpers(pixels, floor_y, platforms, cube_width, player)
+    obstacles = [box for box in obstacles if not _is_pad_artifact(box, jump_pads, cube_width)]
+    raised_obstacles = tuple(
+        box for box in raised_obstacles if not _is_pad_artifact(box, jump_pads, cube_width)
+    )
+    ceiling_y = find_ceiling_y(pixels, white) if flying and player is not None else None
+    flight_obstacles = (
+        find_flight_obstacles(white, pixels, cube_width, player, ceiling_y, floor_y)
+        if flying and player is not None
+        else ()
+    )
     landing_surfaces = (*platforms, floor_span) if floor_span is not None else platforms
     floor_hazards = find_dark_hazards(pixels, landing_surfaces, cube_width)
     return Scene(
         player, floor_y, tuple(sorted(obstacles, key=lambda box: box.left)),
         platforms, cube_width, raised_obstacles, flying, height, floor_span, floor_hazards,
+        ceiling_y, flight_obstacles, jump_pads, jump_orbs,
     )
 
 
@@ -432,3 +448,118 @@ def find_raised_obstacles(
                 if (core.max(axis=2) < 100).mean() > 0.20:
                     obstacles.append(Box(left, top + y, w, h))
     return tuple(obstacles)
+
+
+def _is_pad_artifact(box: Box, pads: tuple[Box, ...], cube_width: float) -> bool:
+    return box.height <= cube_width * 0.75 and any(
+        pad.left - 3 <= box.center_x <= pad.right + 3
+        and pad.top - 3 <= box.center_y <= pad.bottom + 3
+        for pad in pads
+    )
+
+
+def find_ceiling_y(pixels: NDArray[np.uint8], white: NDArray[np.uint8]) -> int | None:
+    height, width = pixels.shape[:2]
+    ceiling_bottom = round(height * 0.35)
+    span = np.ones((1, round(width * 0.43)), dtype=np.uint8)
+    ceiling_lines = cv2.morphologyEx(white[:ceiling_bottom], cv2.MORPH_OPEN, span)
+    rows = np.flatnonzero(ceiling_lines.any(axis=1))
+    if not rows.size:
+        ceiling_outline = cv2.inRange(pixels[:ceiling_bottom], (96, 86, 83), (255, 255, 255))
+        ceiling_lines = cv2.morphologyEx(ceiling_outline, cv2.MORPH_OPEN, span)
+        rows = np.flatnonzero(ceiling_lines.any(axis=1))
+    return int(rows[0]) if rows.size else None
+
+
+def find_flight_obstacles(
+    white: NDArray[np.uint8],
+    pixels: NDArray[np.uint8],
+    cube_width: float,
+    player: Box,
+    ceiling_y: int | None,
+    floor_y: int | None,
+) -> tuple[Box, ...]:
+    height, width = pixels.shape[:2]
+    top_bound = ceiling_y + 3 if ceiling_y is not None else 0
+    bottom_bound = floor_y - 3 if floor_y is not None else height
+    if bottom_bound - top_bound <= cube_width:
+        return ()
+    start_x = max(0, player.left)
+    end_x = min(width, player.right + round(cube_width * 9.0))
+    if end_x <= start_x:
+        return ()
+    band = white[top_bound:bottom_bound, start_x:end_x].copy()
+    p_left = max(0, player.left - 3 - start_x)
+    p_right = min(end_x - start_x, player.right + 3 - start_x)
+    p_top = max(0, player.top - 3 - top_bound)
+    p_bottom = min(bottom_bound - top_bound, player.bottom + 3 - top_bound)
+    if p_right > p_left and p_bottom > p_top:
+        band[p_top:p_bottom, p_left:p_right] = 0
+    contours, _ = cv2.findContours(band, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    boxes = []
+    band_height = bottom_bound - top_bound
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        if (
+            w >= cube_width * 0.35
+            and h >= cube_width * 0.35
+            and w < width * 0.85
+            and h < band_height * 0.92
+        ):
+            abs_left = start_x + x
+            abs_top = top_bound + y
+            core = pixels[abs_top : abs_top + h, abs_left : abs_left + w]
+            if (core.max(axis=2) < 120).mean() > 0.15:
+                boxes.append(Box(abs_left, abs_top, w, h))
+    return tuple(sorted(boxes, key=lambda box: box.left))
+
+
+def find_jump_helpers(
+    pixels: NDArray[np.uint8],
+    floor_y: int | None,
+    platforms: tuple[Surface, ...],
+    cube_width: float,
+    player: Box | None,
+) -> tuple[tuple[Box, ...], tuple[Box, ...]]:
+    height, width = pixels.shape[:2]
+    hsv = cv2.cvtColor(pixels, cv2.COLOR_BGR2HSV)
+    yellow = cv2.inRange(hsv, (16, 150, 180), (36, 255, 255))
+    if player is not None:
+        yellow[
+            max(0, player.top - 2) : min(height, player.bottom + 2),
+            max(0, player.left - 2) : min(width, player.right + 2),
+        ] = 0
+    yellow = cv2.morphologyEx(yellow, cv2.MORPH_CLOSE, np.ones((3, 3), dtype=np.uint8))
+    surfaces = [*platforms]
+    if floor_y is not None:
+        surfaces.append(Surface(0, width, floor_y))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(yellow)
+    pads: list[Box] = []
+    orbs: list[Box] = []
+    for left, top, w, h, area in stats[1:].tolist():
+        box = Box(left, top, w, h)
+        on_surface = any(
+            surface.left - cube_width * 0.2 <= box.center_x <= surface.right + cube_width * 0.2
+            and abs(box.bottom - surface.y) <= cube_width * 0.30
+            for surface in surfaces
+        )
+        if (
+            on_surface
+            and cube_width * 0.45 <= w <= cube_width * 1.8
+            and cube_width * 0.14 <= h <= cube_width * 0.65
+            and w >= h * 1.4
+            and area >= w * h * 0.25
+        ):
+            pads.append(box)
+        elif (
+            not on_surface
+            and cube_width * 0.55 <= w <= cube_width * 1.65
+            and cube_width * 0.55 <= h <= cube_width * 1.65
+            and 0.65 <= w / h <= 1.5
+            and area >= w * h * 0.22
+        ):
+            orbs.append(box)
+    return (
+        tuple(sorted(pads, key=lambda box: box.left)),
+        tuple(sorted(orbs, key=lambda box: box.left)),
+    )

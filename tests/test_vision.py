@@ -174,3 +174,49 @@ class VisionTests(unittest.TestCase):
 
         self.assertAlmostEqual(scene.player.center_x, 235, delta=1)
         self.assertFalse(scene.flying)
+
+    def test_detects_ceiling_and_flight_obstacles_while_flying(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 42), (639, 42), (245, 245, 245), 1)
+        cv2.line(pixels, (0, 318), (639, 318), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (218, 170), (252, 187), (0, 245, 0), -1)
+        for left, top, right, bottom in ((340, 46, 385, 165), (440, 145, 490, 205)):
+            cv2.rectangle(pixels, (left, top), (right, bottom), (32, 24, 24), -1)
+            cv2.rectangle(pixels, (left, top), (right, bottom), (245, 245, 245), 1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(scene.flying)
+        self.assertEqual(scene.ceiling_y, 42)
+        self.assertEqual(scene.floor_y, 318)
+        self.assertEqual(len(scene.flight_obstacles), 2)
+        self.assertEqual(scene.flight_obstacles[0].left, 340)
+        self.assertEqual(scene.flight_obstacles[1].left, 440)
+
+    def test_detects_yellow_jump_pad_and_excludes_it_from_floor_obstacles(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (200, 255), (232, 267), (0, 230, 255), -1)
+        cv2.rectangle(pixels, (204, 258), (228, 265), (245, 245, 245), 1)
+        triangle = np.array([(290, 267), (304, 240), (318, 267)])
+        cv2.polylines(pixels, [triangle], True, (245, 245, 245), 2)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_pads), 1)
+        self.assertEqual(scene.jump_orbs, ())
+        self.assertEqual(len(scene.obstacles), 1)
+        self.assertGreaterEqual(scene.obstacles[0].left, 285)
+
+    def test_detects_floating_yellow_jump_orb(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        cv2.circle(pixels, (310, 185), 14, (0, 230, 255), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_orbs), 1)
+        self.assertEqual(scene.jump_pads, ())
+        self.assertAlmostEqual(scene.jump_orbs[0].center_x, 310, delta=2)
