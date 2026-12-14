@@ -1,7 +1,11 @@
 import unittest
 
+import cv2
+import numpy as np
+
 from dashbot.agents.reactive import ReactivePlayer
-from dashbot.vision import Box, Scene, Surface
+from dashbot.game import Frame
+from dashbot.vision import Box, Portal, Scene, Surface, analyze
 
 
 def scene_with_gap(gap: int, *, airborne: bool = False) -> Scene:
@@ -232,3 +236,64 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(ReactivePlayer().choose_jump(pad_first, 0, 0))
         self.assertTrue(ReactivePlayer().choose_jump(spike_first, 0, 0))
+
+    @staticmethod
+    def _ceiling_cube_frame(*, with_spike: bool) -> np.ndarray:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 92), (639, 92), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 94), (251, 123), (0, 245, 0), -1)
+        if with_spike:
+            triangle = np.array([(276, 93), (290, 119), (304, 93)])
+            cv2.polylines(pixels, [triangle], True, (245, 245, 245), 2)
+        return pixels
+
+    @staticmethod
+    def _floor_cube_frame(*, with_spike: bool) -> np.ndarray:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (251, 266), (0, 245, 0), -1)
+        if with_spike:
+            triangle = np.array([(276, 267), (290, 241), (304, 267)])
+            cv2.polylines(pixels, [triangle], True, (245, 245, 245), 2)
+        return pixels
+
+    def test_flips_gravity_on_portal_and_jumps_over_hanging_ceiling_spike(self) -> None:
+        player = ReactivePlayer()
+        portal_scene = Scene(
+            Box(220, 200, 32, 32), 268, (),
+            gravity_portals=(Portal(Box(220, 150, 28, 85), "gravity_up"),),
+        )
+        player.act(Frame(np.zeros((360, 640, 3), dtype=np.uint8), 0.0), portal_scene, 0.0, False)
+        self.assertTrue(player._inverted)
+
+        ceiling = self._ceiling_cube_frame(with_spike=True)
+        self.assertTrue(player.act(Frame(ceiling, 50.0), analyze(ceiling), 0.0, False))
+
+    def test_self_corrects_inverted_gravity_from_ceiling_grounding_and_back_to_floor(self) -> None:
+        player = ReactivePlayer()
+        ceiling = self._ceiling_cube_frame(with_spike=True)
+        player.act(Frame(ceiling, 0.0), analyze(ceiling), 0.0, False)
+        self.assertFalse(player._inverted)
+
+        jumped = player.act(Frame(ceiling, 40.0), analyze(ceiling), 0.0, False)
+        self.assertTrue(player._inverted)
+        self.assertTrue(jumped)
+
+        floor = self._floor_cube_frame(with_spike=True)
+        player.act(Frame(floor, 80.0), analyze(floor), 0.0, False)
+        self.assertTrue(player._inverted)
+
+        jumped_floor = player.act(Frame(floor, 120.0), analyze(floor), 0.0, False)
+        self.assertFalse(player._inverted)
+        self.assertTrue(jumped_floor)
+
+    def test_self_corrects_inverted_ship_thrust(self) -> None:
+        player = ReactivePlayer()
+        for ms, top in ((0.0, 142), (150.0, 177)):
+            pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+            cv2.line(pixels, (0, 42), (639, 42), (245, 245, 245), 1)
+            cv2.line(pixels, (0, 318), (639, 318), (245, 245, 245), 1)
+            cv2.rectangle(pixels, (218, top), (252, top + 16), (0, 245, 0), -1)
+            player.act(Frame(pixels, ms), analyze(pixels), 0.0, True)
+
+        self.assertTrue(player._inverted)

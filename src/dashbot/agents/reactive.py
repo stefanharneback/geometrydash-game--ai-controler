@@ -1,5 +1,7 @@
+import cv2
+
 from dashbot.game import Frame
-from dashbot.vision import Scene, Surface
+from dashbot.vision import Scene, Surface, analyze
 
 
 class ReactivePlayer:
@@ -9,9 +11,115 @@ class ReactivePlayer:
         self._previous_flight: tuple[float, float] | None = None
         self._flight_held = False
         self._previous_support: tuple[Surface, float] | None = None
+        self._inverted = False
+        self._flip_evidence = 0
+        self._last_portal_ms: float | None = None
+        self._flight_probe: tuple[float, float, bool] | None = None
 
-    def act(self, frame: Frame, scene: Scene, frame_age_ms: float, _held: bool) -> bool:
-        return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
+    def _reset_motion_state(self) -> None:
+        self._previous_gap = None
+        self._previous_clearance = None
+        self._previous_support = None
+        self._previous_flight = None
+        self._flip_evidence = 0
+        self._flight_probe = None
+
+    def _portal_gravity_flip(self, scene: Scene, presented_ms: float) -> bool | None:
+        if scene.player is None or not scene.gravity_portals:
+            return None
+        if self._last_portal_ms is not None and 0 <= presented_ms - self._last_portal_ms < 250:
+            return None
+        width = scene.cube_width or scene.player.width
+        for portal in scene.gravity_portals:
+            if (
+                portal.box.left - width * 0.2 <= scene.player.center_x <= portal.box.right + width * 0.2
+                and portal.box.top - width * 0.2 <= scene.player.center_y <= portal.box.bottom + width * 0.2
+            ):
+                self._last_portal_ms = presented_ms
+                return portal.kind == "gravity_up"
+        return None
+
+    def _detect_inverted_flight_thrust(self, scene: Scene, presented_ms: float, held: bool) -> bool:
+        if scene.player is None or not scene.flying:
+            self._flight_probe = None
+            return False
+        width = scene.cube_width or scene.player.width
+        y = scene.player.center_y
+        top_bound = (scene.ceiling_y if scene.ceiling_y is not None else 0) + width * 0.9
+        bottom_bound = (
+            scene.floor_y if scene.floor_y is not None else scene.frame_height
+        ) - width * 0.9
+        if (
+            self._flight_probe is None
+            or self._flight_probe[2] != held
+            or presented_ms < self._flight_probe[1]
+            or presented_ms - self._flight_probe[1] > 400
+        ):
+            self._flight_probe = (y, presented_ms, held)
+            return False
+        start_y, start_ms, _ = self._flight_probe
+        if presented_ms - start_ms < 120:
+            return False
+        if held and y - start_y > width * 0.45 and y < bottom_bound:
+            return True
+        if not held and start_y - y > width * 0.45 and y > top_bound:
+            return True
+        if presented_ms - start_ms >= 220:
+            self._flight_probe = (y, presented_ms, held)
+        return False
+
+    def act(self, frame: Frame, scene: Scene, frame_age_ms: float, held: bool) -> bool:
+        portal_target = self._portal_gravity_flip(scene, frame.presented_ms)
+        if portal_target is not None and portal_target != self._inverted:
+            self._inverted = portal_target
+            self._reset_motion_state()
+
+        if not self._inverted:
+            if scene.flying and scene.player is not None:
+                self._flip_evidence = 0
+                if self._detect_inverted_flight_thrust(scene, frame.presented_ms, held):
+                    self._inverted = True
+                    self._reset_motion_state()
+                    return self.choose_jump(
+                        analyze(cv2.flip(frame.pixels, 0)), frame.presented_ms, frame_age_ms,
+                    )
+                return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
+            self._flight_probe = None
+            if scene.grounded:
+                self._flip_evidence = 0
+                return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
+            if scene.player is not None and scene.player.top < scene.frame_height * 0.55:
+                flipped_scene = analyze(cv2.flip(frame.pixels, 0))
+                if flipped_scene.grounded and not flipped_scene.flying:
+                    self._flip_evidence += 1
+                    if self._flip_evidence >= 2:
+                        self._inverted = True
+                        self._reset_motion_state()
+                        return self.choose_jump(flipped_scene, frame.presented_ms, frame_age_ms)
+                else:
+                    self._flip_evidence = 0
+            else:
+                self._flip_evidence = 0
+            return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
+
+        flipped_scene = analyze(cv2.flip(frame.pixels, 0))
+        if flipped_scene.flying and flipped_scene.player is not None:
+            self._flip_evidence = 0
+            if self._detect_inverted_flight_thrust(flipped_scene, frame.presented_ms, held):
+                self._inverted = False
+                self._reset_motion_state()
+                return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
+            return self.choose_jump(flipped_scene, frame.presented_ms, frame_age_ms)
+        self._flight_probe = None
+        if not flipped_scene.grounded and scene.grounded and not scene.flying:
+            self._flip_evidence += 1
+            if self._flip_evidence >= 2:
+                self._inverted = False
+                self._reset_motion_state()
+                return self.choose_jump(scene, frame.presented_ms, frame_age_ms)
+        else:
+            self._flip_evidence = 0
+        return self.choose_jump(flipped_scene, frame.presented_ms, frame_age_ms)
 
     def choose_jump(self, scene: Scene, presented_ms: float, frame_age_ms: float) -> bool:
         if scene.flying and scene.player is not None:
