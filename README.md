@@ -113,13 +113,16 @@ New-Item -ItemType Directory -Path $trainingDir, $initialEvidence, $trainedEvide
 & .\.venv\Scripts\dashbot.exe --channel msedge --attempts 5 --seconds 115 --model (Join-Path $trainingDir 'trained.pt') --report (Join-Path $runDir 'trained.json') --evidence-dir $trainedEvidence
 ```
 
-The Deep Q-Network (DQN) sees grayscale frame history and the current state
-of Space. It learns from its own attempts. Weights update between attempts
-so the game can keep running during decisions. Tracked gameplay time gives a
-small survival reward. Confirmed retries incur a penalty and the completion
-panel gives a bonus. The training log records decisions, rewards, elapsed
-time, outcomes, optimizer steps and mean loss per attempt. Training saves
-the initial weights, weights every 20 attempts and the final weights.
+The Double Deep Q-Network (Double DQN) sees grayscale frame history and the
+current state of Space, using n-step returns so crash penalties reach the
+preceding decisions. It learns from its own attempts. Weights update between
+attempts so the game can keep running during decisions. Tracked gameplay time
+gives a small survival reward, confirmed retries incur a penalty and the
+completion panel gives a bonus. Training logs decisions, `hold_fraction`,
+`mean_chosen_q`, rewards, elapsed time, outcomes, optimizer steps and mean loss
+per attempt, and saves the initial weights, weights every 20 attempts and the
+final weights. Training can also target `--backend steam --steam-background` for
+faster restarts between attempts than browser page reloads.
 
 Both evaluation commands load frozen weights and use the same end conditions
 as the reactive player. Compare clears out of all attempts and check the

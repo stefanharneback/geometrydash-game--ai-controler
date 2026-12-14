@@ -5,10 +5,11 @@ from time import monotonic
 
 import torch
 
+from dashbot.agents.experience import epsilon_for_attempt
 from dashbot.agents.learning import (
-    BATCH_SIZE, DECISION_MS, FRAME_HEIGHT, FRAME_WIDTH, GAMMA, HISTORY_LENGTH,
-    MAX_INTERVAL_MS, REPLAY_CAPACITY, TARGET_UPDATE_STEPS, TERMINAL_REWARD,
-    LearningPlayer, Trainer, save_checkpoint,
+    BATCH_SIZE, CHECKPOINT_FORMAT, DECISION_MS, FRAME_HEIGHT, FRAME_WIDTH, GAMMA,
+    HISTORY_LENGTH, MAX_INTERVAL_MS, N_STEP, REPLAY_CAPACITY, TARGET_UPDATE_STEPS,
+    TERMINAL_REWARD, LearningPlayer, Trainer, save_checkpoint,
 )
 from dashbot.evaluation import run_attempt
 from dashbot.game import Game
@@ -28,6 +29,8 @@ async def train(
     final = directory / "trained.pt"
     events = directory / "training.jsonl"
     config = {
+        "algorithm": "double_dqn",
+        "checkpoint_format": CHECKPOINT_FORMAT,
         "seed": seed,
         "attempt_limit": attempts,
         "seconds_per_attempt": seconds,
@@ -37,6 +40,7 @@ async def train(
         "input_size": [FRAME_WIDTH, FRAME_HEIGHT],
         "frames_per_observation": HISTORY_LENGTH,
         "discount_per_decision_interval": GAMMA,
+        "n_step": N_STEP,
         "replay_capacity": REPLAY_CAPACITY,
         "batch_size": BATCH_SIZE,
         "target_update_steps": TARGET_UPDATE_STEPS,
@@ -55,8 +59,7 @@ async def train(
             remaining = budget_seconds - (monotonic() - start)
             if remaining <= 0:
                 break
-            fraction = min(1.0, (index - 1) / max(1, attempts * 0.85 - 1))
-            epsilon = 1.0 - 0.9 * fraction
+            epsilon = epsilon_for_attempt(index, attempts)
             player = LearningPlayer(trainer.online, rng=trainer.rng, epsilon=epsilon)
             evidence = (evidence_dir or directory) / f"attempt-{index}.png"
             result = await run_attempt(game, player, min(seconds, remaining), evidence)
@@ -66,6 +69,8 @@ async def train(
                 "attempt": index,
                 "epsilon": epsilon,
                 "decisions": player.decision_count,
+                "hold_fraction": player.hold_fraction,
+                "mean_chosen_q": player.mean_chosen_q,
                 "transitions": len(player.transitions),
                 "reward": sum(item.reward for item in player.transitions),
                 "mean_loss": loss,
