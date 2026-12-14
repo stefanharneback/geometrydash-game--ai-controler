@@ -27,6 +27,9 @@ class ReactivePlayer:
         ):
             return self._flight_held
         self._previous_flight = None
+        if self._should_hit_orb(scene, frame_age_ms):
+            self._previous_gap = None
+            return True
         gap = scene.obstacle_gap
         platform = self._platform(scene, presented_ms)
         clearance = (
@@ -82,6 +85,9 @@ class ReactivePlayer:
             gap = min(gaps, default=None)
         elif low_platform_gaps:
             gap = min(low_platform_gaps) if gap is None else min(gap, *low_platform_gaps)
+        if (scene.grounded or platform is not None) and self._approaching_jump_pad(scene, height, gap):
+            self._previous_gap = None
+            return False
         if takeoff is not None:
             delay = 40 + min(60, max(0, frame_age_ms))
             advance = (scene.cube_width or scene.player.width) * 0.0105 * delay
@@ -192,7 +198,91 @@ class ReactivePlayer:
                 delay = 95 + min(60, max(0, frame_age_ms))
                 projected += (y - previous_y) * delay / elapsed
         self._previous_flight = (y, presented_ms)
-        return projected > scene.frame_height * 0.50
+        return projected > self._fly_target_y(scene)
+
+    @staticmethod
+    def _fly_target_y(scene: Scene) -> float:
+        default_y = scene.frame_height * 0.50
+        if scene.player is None:
+            return default_y
+        width = scene.cube_width or scene.player.width
+        top_limit = (scene.ceiling_y if scene.ceiling_y is not None else 0) + width * 0.85
+        bottom_limit = (
+            scene.floor_y if scene.floor_y is not None else scene.frame_height
+        ) - width * 0.85
+        if bottom_limit <= top_limit:
+            return default_y
+        horizon_end = scene.player.right + width * 7.5
+        pad = width * 0.65
+        blocked: list[tuple[float, float]] = []
+        for box in (*scene.flight_obstacles, *scene.obstacles, *scene.raised_obstacles):
+            if box.right >= scene.player.left and box.left <= horizon_end:
+                lo = max(top_limit, box.top - pad)
+                hi = min(bottom_limit, box.bottom + pad)
+                if hi > lo:
+                    blocked.append((lo, hi))
+        for surface in scene.platforms:
+            if surface.right >= scene.player.left and surface.left <= horizon_end:
+                lo = max(top_limit, surface.y - pad)
+                hi = min(bottom_limit, surface.y + width * 0.9 + pad)
+                if hi > lo:
+                    blocked.append((lo, hi))
+        if not blocked:
+            return default_y
+        merged: list[list[float]] = []
+        for lo, hi in sorted(blocked):
+            if merged and lo <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], hi)
+            else:
+                merged.append([lo, hi])
+        center = min(bottom_limit, max(top_limit, default_y))
+        if not any(lo <= center <= hi for lo, hi in merged):
+            return default_y
+        open_gaps: list[tuple[float, float]] = []
+        cursor = top_limit
+        for lo, hi in merged:
+            if lo > cursor:
+                open_gaps.append((cursor, lo))
+            cursor = max(cursor, hi)
+        if cursor < bottom_limit:
+            open_gaps.append((cursor, bottom_limit))
+        if not open_gaps:
+            return default_y
+        best_top, best_bottom = max(
+            open_gaps,
+            key=lambda gap: (
+                gap[1] - gap[0] >= width * 0.4,
+                round((gap[1] - gap[0]) / (width * 0.35)),
+                -abs((gap[0] + gap[1]) / 2 - scene.player.center_y),
+            ),
+        )
+        return (best_top + best_bottom) / 2
+
+    @staticmethod
+    def _should_hit_orb(scene: Scene, frame_age_ms: float) -> bool:
+        if scene.player is None or not scene.jump_orbs:
+            return False
+        width = scene.cube_width or scene.player.width
+        advance = width * 0.0105 * (35.0 + min(60.0, max(0.0, frame_age_ms)))
+        return any(
+            orb.left <= scene.player.right + advance + width * 0.35
+            and orb.right >= scene.player.left - width * 0.15
+            and abs(orb.center_y - scene.player.center_y) <= width * 1.15
+            and (not scene.grounded or orb.center_y < scene.player.center_y)
+            for orb in scene.jump_orbs
+        )
+
+    @staticmethod
+    def _approaching_jump_pad(scene: Scene, surface_y: int | None, gap: int | None) -> bool:
+        if scene.player is None or surface_y is None or not scene.jump_pads:
+            return False
+        width = scene.cube_width or scene.player.width
+        return any(
+            abs(pad.bottom - surface_y) <= width * 0.30
+            and -width * 0.35 <= pad.left - scene.player.right <= width * 1.35
+            and (gap is None or (pad.left - scene.player.right) < gap)
+            for pad in scene.jump_pads
+        )
 
     @staticmethod
     def _jump_travel(width: float, rise: float) -> float:

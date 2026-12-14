@@ -186,3 +186,49 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertTrue(player.choose_jump(lost, 32, 0))
         self.assertFalse(player.choose_jump(high, 64, 0))
         self.assertFalse(player.choose_jump(lost, 170, 0))
+
+    def test_ship_avoids_mid_height_ceiling_and_floor_obstacles(self) -> None:
+        ship = Box(215, 170, 40, 20)
+        ceiling_hazard = Scene(
+            ship, 318, (), flying=True, cube_width=33.28, ceiling_y=42,
+            flight_obstacles=(Box(340, 42, 45, 153),),
+        )
+        floor_hazard = Scene(
+            ship, 318, (), flying=True, cube_width=33.28, ceiling_y=42,
+            flight_obstacles=(Box(340, 165, 45, 153),),
+        )
+        mid_block_high_ship = Scene(
+            Box(215, 155, 40, 20), 318, (), flying=True, cube_width=33.28, ceiling_y=42,
+            flight_obstacles=(Box(340, 150, 45, 60),),
+        )
+        mid_block_low_ship = Scene(
+            Box(215, 185, 40, 20), 318, (), flying=True, cube_width=33.28, ceiling_y=42,
+            flight_obstacles=(Box(340, 150, 45, 60),),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(ceiling_hazard, 0, 0))
+        self.assertTrue(ReactivePlayer().choose_jump(floor_hazard, 0, 0))
+        self.assertTrue(ReactivePlayer().choose_jump(mid_block_high_ship, 0, 0))
+        self.assertFalse(ReactivePlayer().choose_jump(mid_block_low_ship, 0, 0))
+
+    def test_triggers_jump_when_airborne_cube_reaches_a_jump_orb(self) -> None:
+        cube = Box(112, 150, 32, 32)
+        far_orb = Scene(cube, 268, (), jump_orbs=(Box(320, 148, 28, 28),))
+        near_orb = Scene(cube, 268, (), jump_orbs=(Box(160, 148, 28, 28),))
+        passed_orb = Scene(cube, 268, (), jump_orbs=(Box(60, 148, 28, 28),))
+
+        self.assertFalse(ReactivePlayer().choose_jump(far_orb, 0, 0))
+        self.assertTrue(ReactivePlayer().choose_jump(near_orb, 0, 0))
+        self.assertFalse(ReactivePlayer().choose_jump(passed_orb, 0, 0))
+
+    def test_defers_jump_when_rolling_onto_a_jump_pad_before_a_spike(self) -> None:
+        cube = Box(112, 236, 32, 32)
+        pad_first = Scene(
+            cube, 268, (Box(185, 242, 28, 26),), jump_pads=(Box(162, 256, 30, 12),),
+        )
+        spike_first = Scene(
+            cube, 268, (Box(162, 242, 28, 26),), jump_pads=(Box(210, 256, 30, 12),),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(pad_first, 0, 0))
+        self.assertTrue(ReactivePlayer().choose_jump(spike_first, 0, 0))
