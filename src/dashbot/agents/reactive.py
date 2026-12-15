@@ -1,7 +1,7 @@
 import cv2
 
 from dashbot.game import Frame
-from dashbot.vision import Box, Scene, Surface, analyze
+from dashbot.vision import Box, Portal, Scene, Surface, analyze
 
 
 class ReactivePlayer:
@@ -17,6 +17,7 @@ class ReactivePlayer:
         self._flight_probe: tuple[bool, list[tuple[float, float]]] | None = None
         self._recent_pad: tuple[Box, float] | None = None
         self._recent_orb: tuple[Box, float] | None = None
+        self._approaching_portal: tuple[Portal, float] | None = None
 
     def _reset_motion_state(self) -> None:
         self._previous_gap = None
@@ -27,20 +28,47 @@ class ReactivePlayer:
         self._flight_probe = None
         self._recent_pad = None
         self._recent_orb = None
+        self._approaching_portal = None
 
     def _portal_gravity_flip(self, scene: Scene, presented_ms: float) -> bool | None:
-        if scene.player is None or not scene.gravity_portals:
+        if scene.player is None:
+            self._approaching_portal = None
             return None
         if self._last_portal_ms is not None and 0 <= presented_ms - self._last_portal_ms < 250:
             return None
         width = scene.cube_width or scene.player.width
         for portal in scene.gravity_portals:
             if (
-                portal.box.left - width * 0.2 <= scene.player.center_x <= portal.box.right + width * 0.2
-                and portal.box.top - width * 0.2 <= scene.player.center_y <= portal.box.bottom + width * 0.2
+                portal.box.left - width * 0.35 <= scene.player.center_x <= portal.box.right + width * 0.65
+                and portal.box.top - width * 0.45 <= scene.player.center_y <= portal.box.bottom + width * 0.45
             ):
                 self._last_portal_ms = presented_ms
+                self._approaching_portal = None
                 return portal.kind == "gravity_up"
+        approaching = [
+            portal
+            for portal in scene.gravity_portals
+            if scene.player.left - width * 0.2 <= portal.box.left <= scene.player.right + width * 1.8
+            and portal.box.top - width * 0.8 <= scene.player.center_y <= portal.box.bottom + width * 0.8
+        ]
+        if approaching:
+            self._approaching_portal = (min(approaching, key=lambda p: p.box.left), presented_ms)
+            return None
+        if self._approaching_portal is not None:
+            portal, portal_ms = self._approaching_portal
+            dt = presented_ms - portal_ms
+            if 0 < dt <= 150:
+                shift = round(width * 0.0105 * dt)
+                if (
+                    portal.box.left - shift - width * 0.35
+                    <= scene.player.center_x
+                    <= portal.box.right - shift + width * 0.65
+                ):
+                    self._last_portal_ms = presented_ms
+                    self._approaching_portal = None
+                    return portal.kind == "gravity_up"
+            else:
+                self._approaching_portal = None
         return None
 
     def _detect_inverted_flight_thrust(self, scene: Scene, presented_ms: float, held: bool) -> bool:
@@ -104,7 +132,7 @@ class ReactivePlayer:
                 ]
                 flipped_scene = (
                     analyze(cv2.flip(frame.pixels, 0))
-                    if head_strip.size > 0 and int(head_strip.max()) >= 150
+                    if head_strip.size > 0 and int(head_strip.min(axis=2).max()) >= 155
                     else None
                 )
                 if flipped_scene is not None and flipped_scene.grounded and not flipped_scene.flying:
@@ -231,6 +259,7 @@ class ReactivePlayer:
             if not (
                 self._can_step_down(scene, platform.right, platform.y)
                 or self._can_drop_below_spikes(scene, platform.right, platform.y)
+                or self._can_drop_to_orb(scene, platform.right, platform.y)
                 or self._can_walk_off(scene, platform.right, platform.y)
             ):
                 if platform.right - platform.left >= width * 2.45:
@@ -314,8 +343,8 @@ class ReactivePlayer:
                 for obs in (*scene.obstacles, *scene.raised_obstacles)
             ):
                 lead = min(
-                    width * 2.55,
-                    max(lead, width * 2.05 + speed * (35 + frame_age) * 0.4),
+                    width * 2.75,
+                    max(lead, width * 2.15 + speed * (35 + frame_age + min(40.0, interval * 0.5))),
                 )
             elif platform is None and scene.floor_y is not None:
                 single_spike = next(
@@ -453,6 +482,19 @@ class ReactivePlayer:
             return default_y
         horizon_end = scene.player.right + width * 7.5
         pad = width * 0.65
+        overlapping = [
+            box
+            for box in (*scene.flight_obstacles, *scene.obstacles, *scene.raised_obstacles)
+            if box.left <= scene.player.right + width * 0.4 and box.right >= scene.player.left
+        ]
+
+        def is_blocked_across(target_y: float) -> bool:
+            return any(
+                (box.center_y > scene.player.center_y and target_y >= box.bottom - pad * 0.25)
+                or (box.center_y < scene.player.center_y and target_y <= box.top + pad * 0.25)
+                for box in overlapping
+            )
+
         blocked: list[tuple[float, float]] = []
         for box in (*scene.flight_obstacles, *scene.obstacles, *scene.raised_obstacles):
             if box.right >= scene.player.left and box.left <= horizon_end:
@@ -475,7 +517,7 @@ class ReactivePlayer:
             else:
                 merged.append([lo, hi])
         center = min(bottom_limit, max(top_limit, default_y))
-        if not any(lo <= center <= hi for lo, hi in merged):
+        if not any(lo <= center <= hi for lo, hi in merged) and not is_blocked_across(center):
             return default_y
         open_gaps: list[tuple[float, float]] = []
         cursor = top_limit
@@ -485,10 +527,18 @@ class ReactivePlayer:
             cursor = max(cursor, hi)
         if cursor < bottom_limit:
             open_gaps.append((cursor, bottom_limit))
-        if not open_gaps:
+        reachable = [gap for gap in open_gaps if not is_blocked_across((gap[0] + gap[1]) / 2)]
+        if not reachable and overlapping:
+            return (
+                top_limit
+                if any(box.center_y > scene.player.center_y for box in overlapping)
+                else bottom_limit
+            )
+        candidates = reachable or open_gaps
+        if not candidates:
             return default_y
         best_top, best_bottom = max(
-            open_gaps,
+            candidates,
             key=lambda gap: (
                 gap[1] - gap[0] >= width * 0.4,
                 round((gap[1] - gap[0]) / (width * 0.35)),
@@ -529,7 +579,11 @@ class ReactivePlayer:
         width = scene.cube_width or scene.player.width
         advance = width * 0.0105 * (35.0 + min(60.0, max(0.0, frame_age_ms)))
         return any(
-            orb.left <= scene.player.right + advance + width * 0.35
+            orb.left <= scene.player.right + advance + width * 0.15
+            and (
+                orb.center_y - scene.player.center_y <= width * 0.5
+                or orb.center_x <= scene.player.right + advance
+            )
             and orb.right >= scene.player.left - width * 0.15
             and -width * 1.15 <= orb.center_y - scene.player.center_y <= width * 1.45
             and (not scene.grounded or orb.center_y < scene.player.center_y)
@@ -664,13 +718,26 @@ class ReactivePlayer:
         return min(latest_takeoff, max(edge - width * 1.8, landing_x - travel))
 
     @staticmethod
+    def _can_drop_to_orb(scene: Scene, edge: int, height: int) -> bool:
+        if scene.player is None or not scene.jump_orbs:
+            return False
+        width = scene.cube_width or scene.player.width
+        for orb in scene.jump_orbs:
+            dx = orb.center_x - edge
+            if width * 0.8 <= dx <= width * 4.2 and orb.center_y >= height - width * 0.15:
+                expected_cy = (height - width * 0.5) + 0.42 * max(0.0, dx - width * 0.5) ** 2 / width
+                if abs(orb.center_y - expected_cy) <= width * 1.15:
+                    return True
+        return False
+
+    @staticmethod
     def _can_step_down(scene: Scene, edge: int, height: int) -> bool:
         width = scene.cube_width or scene.player.width
         for surface in scene.platforms:
             drop = surface.y - height
             if (
                 width * 0.30 <= drop <= width * 5.5
-                and surface.left <= edge + width * 2.8
+                and surface.left <= edge + width * 4.2
                 and surface.right > edge
             ):
                 # The observed cube falls about 0.42 cube heights over one

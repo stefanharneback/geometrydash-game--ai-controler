@@ -513,8 +513,10 @@ def find_platforms(
                 if y - overlap.y < cube_width * 1.8:
                     covered = True
                     break
+                above_top = max(overlap.y + 2, y - round(cube_width * 0.65))
+                above_bottom = max(0, y - 2)
                 above = pixels[
-                    max(overlap.y + 2, y - round(cube_width * 0.65)) : max(0, y - 2),
+                    above_top:above_bottom,
                     max(left, overlap.left) + 4 : min(right, overlap.right) - 4,
                 ]
                 if not above.size:
@@ -522,8 +524,20 @@ def find_platforms(
                     break
                 above_median = float(np.median(above.max(axis=2)))
                 if above_median <= 115.0 and above_median <= interior_median + 35.0:
-                    covered = True
-                    break
+                    # On blackout/near-blackout skies, open sky is also dark; require vertical
+                    # white borders connecting down to y before suppressing an internal seam.
+                    if above_median > 55.0:
+                        covered = True
+                        break
+                    edges = (left, right, overlap.left, overlap.right)
+                    connected = any(
+                        (strip := white[above_top:above_bottom, max(0, edge - 3) : min(white.shape[1], edge + 3)]).size > 0
+                        and float(strip.any(axis=1).mean()) >= 0.55
+                        for edge in edges
+                    )
+                    if connected:
+                        covered = True
+                        break
         if covered:
             continue
         platforms.append(Surface(left, right, y))
@@ -621,7 +635,10 @@ def find_flight_obstacles(
 
 
 def _pad_has_overhead_hazard(
-    pixels: NDArray[np.uint8], pad: Box, cube_width: float,
+    pixels: NDArray[np.uint8],
+    pad: Box,
+    cube_width: float,
+    platforms: tuple[Surface, ...] = (),
 ) -> bool:
     width = pixels.shape[1]
     x_lo = max(0, round(pad.left - cube_width * 0.3))
@@ -638,7 +655,20 @@ def _pad_has_overhead_hazard(
     ]
     upper_dark = float((upper.max(axis=2) < 55).mean())
     lower_dark = float((lower.max(axis=2) < 55).mean()) if lower.size else 0.0
-    return upper_dark >= 0.10 and upper_dark - lower_dark >= 0.09
+    if upper_dark >= 0.10 and upper_dark - lower_dark >= 0.09:
+        return True
+    has_overhead_surface = any(
+        surface.left <= pad.right + cube_width * 1.4
+        and surface.right >= pad.left - cube_width * 0.3
+        and cube_width * 2.6 <= pad.bottom - surface.y <= cube_width * 5.6
+        for surface in platforms
+    )
+    if has_overhead_surface:
+        upper_white = float((upper.min(axis=2) >= 205).mean())
+        lower_white = float((lower.min(axis=2) >= 205).mean()) if lower.size else 0.0
+        if upper_white >= 0.03 and lower_white <= 0.02:
+            return True
+    return False
 
 
 def _pad_contrasts_background(
@@ -761,7 +791,7 @@ def find_interactive_objects(
         (True, "gravity_up", (15, 75, 210), (36, 255, 255)),
         (True, None, (152, 175, 225), (172, 255, 255)),
         (True, None, (84, 155, 220), (104, 255, 255)),
-        (False, "gravity_down", (92, 155, 180), (118, 255, 255)),
+        (False, "gravity_down", (92, 105, 180), (122, 255, 255)),
     )
     for allow_helper, portal_kind, lo, hi in color_specs:
         mask = cv2.inRange(hsv, lo, hi)
@@ -778,18 +808,25 @@ def find_interactive_objects(
         _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         for left, top, w, h, area in stats[1:].tolist():
             box = Box(left, top, w, h)
+            min_fill = 0.08 if portal_kind == "gravity_down" else 0.12
             if (
                 portal_kind is not None
                 and h >= cube_width * 1.9
                 and cube_width * 0.45 <= w <= cube_width * 2.4
                 and h >= w * 1.15
-                and area >= w * h * 0.12
+                and area >= w * h * min_fill
             ):
                 if portal_kind == "gravity_up":
                     sat = hsv[top : top + h, left : left + w, 1][
                         mask[top : top + h, left : left + w] > 0
                     ]
                     if sat.size == 0 or float(np.median(sat)) < 155.0:
+                        continue
+                elif portal_kind == "gravity_down":
+                    sat = hsv[top : top + h, left : left + w, 1][
+                        mask[top : top + h, left : left + w] > 0
+                    ]
+                    if sat.size == 0 or float(np.median(sat)) < 120.0:
                         continue
                 portals.append(Portal(box, portal_kind))
                 continue
@@ -808,7 +845,7 @@ def find_interactive_objects(
                 and area >= w * h * 0.18
                 and _pad_contrasts_background(hsv, mask, box)
             ):
-                if _pad_has_overhead_hazard(pixels, box, cube_width):
+                if _pad_has_overhead_hazard(pixels, box, cube_width, platforms):
                     trap_pads.append(box)
                 else:
                     pads.append(box)

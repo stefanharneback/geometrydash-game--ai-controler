@@ -467,3 +467,31 @@ class VisionTests(unittest.TestCase):
 
         self.assertEqual(len(scene.jump_orbs), 1)
         self.assertAlmostEqual(scene.jump_orbs[0].center_x, 340, delta=4)
+
+    def test_detects_blackout_trap_pad_under_white_outlined_ceiling_and_keeps_open_pad(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.rectangle(pixels, (220, 150), (250, 180), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (270, 260), (370, 275), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (340, 252), (365, 259), (0, 240, 255), -1)
+        cv2.rectangle(pixels, (280, 95), (430, 130), (245, 245, 245), 2)
+        for offset in (290, 325, 360, 395):
+            triangle = np.array([(offset, 131), (offset + 15, 165), (offset + 30, 131)])
+            cv2.polylines(pixels, [triangle], True, (245, 245, 245), 2)
+        cv2.rectangle(pixels, (450, 260), (540, 275), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (510, 252), (535, 259), (0, 240, 255), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_pads), 1)
+        self.assertAlmostEqual(scene.jump_pads[0].center_x, 522, delta=3)
+        self.assertTrue(any(abs(box.left - 340) <= 4 for box in scene.raised_obstacles))
+
+    def test_detects_lower_saturation_thin_cyan_blue_gravity_down_portal(self) -> None:
+        pixels = np.full((360, 640, 3), (80, 110, 10), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (250, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (350, 135), (394, 212), (255, 200, 130), 2)
+
+        scene = analyze(pixels)
+
+        self.assertIn("gravity_down", [portal.kind for portal in scene.gravity_portals])

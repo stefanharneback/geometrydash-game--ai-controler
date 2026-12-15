@@ -485,3 +485,66 @@ class ReactivePlayerTests(unittest.TestCase):
         )
         self.assertFalse(ReactivePlayer().choose_jump(plain_spike, 0.0, 0.0))
         self.assertTrue(ReactivePlayer().choose_jump(before_hanging, 0.0, 0.0))
+
+    def test_ship_pulls_over_overlapping_runway_instead_of_diving_across_wall(self) -> None:
+        ship = Box(213, 122, 41, 30)
+        scene = Scene(
+            ship,
+            348,
+            (),
+            flying=True,
+            cube_width=33.28,
+            ceiling_y=11,
+            flight_obstacles=(Box(213, 146, 189, 68),),
+        )
+
+        self.assertTrue(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_waits_for_center_when_descending_onto_lower_orb(self) -> None:
+        cube = Box(218, 146, 36, 37)
+        early = Scene(cube, 278, (), cube_width=33.28, jump_orbs=(Box(268, 195, 28, 28),))
+        centered = Scene(cube, 278, (), cube_width=33.28, jump_orbs=(Box(256, 195, 28, 28),))
+
+        self.assertFalse(ReactivePlayer().choose_jump(early, 0.0, 16.0))
+        self.assertTrue(ReactivePlayer().choose_jump(centered, 0.0, 16.0))
+
+    def test_walks_off_raised_platform_toward_lower_parabolic_orb(self) -> None:
+        cube = Box(221, 148, 30, 30)
+        slab = Surface(186, 250, 178)
+        drop_orb = Scene(
+            cube, None, (), platforms=(slab,), cube_width=33.28, jump_orbs=(Box(315, 227, 16, 16),),
+        )
+        high_orb = Scene(
+            cube, None, (), platforms=(slab,), cube_width=33.28, jump_orbs=(Box(315, 110, 16, 16),),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(drop_orb, 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(high_orb, 0.0, 0.0))
+
+    def test_steps_down_five_block_pillar_to_wide_runway(self) -> None:
+        cube = Box(218, 67, 35, 33)
+        scene = Scene(
+            cube,
+            302,
+            (),
+            platforms=(Surface(246, 280, 101), Surface(381, 448, 270)),
+            cube_width=33.28,
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_flips_gravity_when_approaching_portal_becomes_occluded_on_entry(self) -> None:
+        player = ReactivePlayer()
+        player._inverted = True
+        cube = Box(220, 120, 30, 30)
+        pixels = np.full((360, 640, 3), (80, 110, 10), dtype=np.uint8)
+        approaching = Scene(
+            cube, 258, (), cube_width=33.28,
+            gravity_portals=(Portal(Box(265, 115, 45, 78), "gravity_down"),),
+        )
+        occluded = Scene(cube, 258, (), cube_width=33.28)
+
+        player.act(Frame(pixels, 0.0), approaching, 0.0, False)
+        self.assertTrue(player._inverted)
+        player.act(Frame(pixels, 90.0), occluded, 0.0, False)
+        self.assertFalse(player._inverted)
