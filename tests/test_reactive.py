@@ -426,3 +426,62 @@ class ReactivePlayerTests(unittest.TestCase):
         scene = Scene(cube, 267, (), platforms=(pillar,), cube_width=33.28, floor_span=floor)
 
         self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_hits_downward_orb_and_remembers_brief_occlusion_behind_passed_orb(self) -> None:
+        player = ReactivePlayer()
+        passed = Box(75, 228, 16, 16)
+        upcoming = Box(250, 246, 16, 16)
+        visible = Scene(Box(215, 195, 38, 38), 345, (), cube_width=33.28, jump_orbs=(passed, upcoming))
+        occluded = Scene(Box(218, 225, 36, 36), 345, (), cube_width=33.28, jump_orbs=(passed,))
+
+        self.assertTrue(player.choose_jump(visible, 0.0, 0.0))
+        self.assertTrue(player.choose_jump(occluded, 20.0, 0.0))
+
+    def test_suppresses_floor_prejump_when_descending_onto_three_block_pillar(self) -> None:
+        player = ReactivePlayer()
+        pillar = Surface(268, 302, 158)
+        clipped = Box(268, 178, 34, 77)
+        high = Scene(Box(190, 60, 33, 33), 258, (clipped,), platforms=(pillar,), cube_width=33.28)
+        descending = Scene(Box(219, 105, 33, 33), 258, (clipped,), platforms=(pillar,), cube_width=33.28)
+
+        self.assertFalse(player.choose_jump(high, 0.0, 0.0))
+        self.assertFalse(player.choose_jump(descending, 32.0, 0.0))
+
+    def test_ignores_tall_early_lead_for_clipped_block_and_merged_triple_cluster(self) -> None:
+        cube = Box(220, 225, 30, 30)
+        spiked_block = Scene(cube, 258, (Box(316, 209, 34, 49),), cube_width=33.28)
+        self.assertFalse(ReactivePlayer().choose_jump(spiked_block, 0.0, 0.0))
+
+        merged_far = Scene(
+            cube, 258, (Box(300, 192, 191, 63),),
+            platforms=(Surface(390, 490, 223),), cube_width=33.28,
+        )
+        merged_close = Scene(
+            cube, 258, (Box(280, 192, 191, 63),),
+            platforms=(Surface(370, 470, 223),), cube_width=33.28,
+        )
+        bot = ReactivePlayer()
+        self.assertFalse(bot.choose_jump(merged_far, 0.0, 0.0))
+        self.assertTrue(bot.choose_jump(merged_close, 33.0, 0.0))
+
+    def test_delays_edge_jump_under_hanging_spikes_and_leads_spike_before_hanging(self) -> None:
+        cube = Box(221, 168, 30, 30)
+        under_spikes = Scene(
+            cube, 266, (),
+            platforms=(Surface(97, 299, 200), Surface(164, 266, 98)), cube_width=33.28,
+        )
+        clear_of_spikes = Scene(
+            cube, 266, (),
+            platforms=(Surface(63, 265, 200), Surface(130, 232, 98)), cube_width=33.28,
+        )
+        self.assertFalse(ReactivePlayer().choose_jump(under_spikes, 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(clear_of_spikes, 0.0, 0.0))
+
+        floor_cube = Box(220, 227, 30, 30)
+        spike = Box(305, 226, 30, 29)
+        plain_spike = Scene(floor_cube, 258, (spike,), cube_width=33.28)
+        before_hanging = Scene(
+            floor_cube, 258, (spike,), platforms=(Surface(425, 460, 158),), cube_width=33.28,
+        )
+        self.assertFalse(ReactivePlayer().choose_jump(plain_spike, 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(before_hanging, 0.0, 0.0))

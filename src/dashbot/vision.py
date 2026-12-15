@@ -393,7 +393,12 @@ def _analyze_canonical(
                 obstacles.append(Box(left, obstacle_top + y, w, h))
 
     platforms = find_platforms(white, pixels, cube_width, player)
-    platforms = tuple(surface for surface in platforms if surface.y != floor_y)
+    floor_band = max(4, round(cube_width * 0.14))
+    platforms = tuple(
+        surface
+        for surface in platforms
+        if floor_y is None or abs(surface.y - floor_y) > floor_band
+    )
     raised_obstacles = list(find_raised_obstacles(white, pixels, platforms, cube_width))
     jump_pads, trap_pads, jump_orbs, gravity_portals = find_interactive_objects(
         pixels, hsv, floor_y, platforms, cube_width, player,
@@ -620,29 +625,32 @@ def _pad_has_overhead_hazard(
 ) -> bool:
     width = pixels.shape[1]
     x_lo = max(0, round(pad.left - cube_width * 0.3))
-    x_hi = min(width, round(pad.right + cube_width * 1.8))
+    x_hi = min(width, round(pad.right + cube_width * 1.4))
     upper = pixels[
-        max(0, round(pad.top - cube_width * 5.2)) : max(0, round(pad.top - cube_width * 2.4)),
+        max(0, round(pad.bottom - cube_width * 5.6)) : max(0, round(pad.bottom - cube_width * 2.6)),
         x_lo:x_hi,
     ]
     if upper.size == 0:
         return False
     lower = pixels[
-        max(0, round(pad.top - cube_width * 2.0)) : max(0, round(pad.top - cube_width * 0.5)),
+        max(0, round(pad.bottom - cube_width * 2.1)) : max(0, round(pad.bottom - cube_width * 0.5)),
         x_lo:x_hi,
     ]
     upper_dark = float((upper.max(axis=2) < 55).mean())
     lower_dark = float((lower.max(axis=2) < 55).mean()) if lower.size else 0.0
-    return upper_dark >= 0.14 and upper_dark - lower_dark >= 0.12
+    return upper_dark >= 0.10 and upper_dark - lower_dark >= 0.09
 
 
-def _pad_contrasts_background(hsv: NDArray[np.uint8], box: Box) -> bool:
-    pad_hsv = hsv[box.top : box.bottom, box.left : box.right]
-    if pad_hsv.size == 0 or float(pad_hsv[:, :, 2].mean()) < 220.0:
+def _pad_contrasts_background(
+    hsv: NDArray[np.uint8], mask: NDArray[np.uint8], box: Box,
+) -> bool:
+    pad_mask = mask[box.top : box.bottom, box.left : box.right] > 0
+    pad_pixels = hsv[box.top : box.bottom, box.left : box.right][pad_mask]
+    if pad_pixels.size == 0 or float(pad_pixels[:, 2].mean()) < 220.0:
         return False
     bg_hsv = hsv[max(0, box.top - 16) : max(1, box.top - 6), box.left : box.right]
     if bg_hsv.size > 0:
-        dh = abs(float(np.median(pad_hsv[:, :, 0])) - float(np.median(bg_hsv[:, :, 0])))
+        dh = abs(float(np.median(pad_pixels[:, 0])) - float(np.median(bg_hsv[:, :, 0])))
         if min(dh, 180.0 - dh) < 12.0:
             return False
     return True
@@ -684,7 +692,20 @@ def _is_real_jump_orb(
         float(int((ring.min(axis=2) >= 205).sum()) - int((inner.min(axis=2) >= 205).sum()))
         / ring_area
     )
-    if ring_white >= 0.07:
+    cx, cy = round(box.center_x), round(box.center_y)
+    radius = round(cube_width * 0.68)
+    annulus = pixels[
+        max(0, cy - radius) : min(height, cy + radius + 1),
+        max(0, cx - radius) : min(width, cx + radius + 1),
+    ]
+    center_patch = pixels[
+        max(0, cy - 3) : min(height, cy + 4),
+        max(0, cx - 3) : min(width, cx + 4),
+    ]
+    annulus_white = (
+        int((annulus.min(axis=2) >= 205).sum()) - int((center_patch.min(axis=2) >= 205).sum())
+    )
+    if ring_white >= 0.07 or annulus_white >= max(24, round(cube_width * 1.1)):
         return True
     return (
         box.width >= cube_width * 0.75
@@ -693,6 +714,30 @@ def _is_real_jump_orb(
         and float(core[:, :, 2].mean()) >= 250.0
         and float(core[:, :, 1].mean()) >= 210.0
     )
+
+
+def _orb_has_ahead_hazard(
+    pixels: NDArray[np.uint8], orb: Box, cube_width: float,
+) -> bool:
+    height, width = pixels.shape[:2]
+    x0 = min(width, round(orb.center_x + cube_width * 1.2))
+    x1 = min(width, round(orb.center_x + cube_width * 4.5))
+    y0 = max(0, round(orb.center_y - cube_width * 3.0))
+    y1 = max(0, round(orb.center_y - cube_width * 0.1))
+    if x1 <= x0 or y1 <= y0:
+        return False
+    upper = pixels[y0:y1, x0:x1]
+    upper_dark = float((upper.max(axis=2) < 55).mean())
+    if upper_dark < 0.075:
+        return False
+    upper_white = float((upper.min(axis=2) >= 205).mean())
+    if upper_white < 0.015:
+        return False
+    ly0 = min(height, round(orb.center_y + cube_width * 0.3))
+    ly1 = min(height, round(orb.center_y + cube_width * 2.2))
+    lower = pixels[ly0:ly1, x0:x1]
+    lower_dark = float((lower.max(axis=2) < 55).mean()) if lower.size else 0.0
+    return upper_dark - lower_dark >= 0.05
 
 
 def find_interactive_objects(
@@ -761,7 +806,7 @@ def find_interactive_objects(
                 and max(2.0, cube_width * 0.05) <= h <= cube_width * 0.65
                 and w >= h * 1.4
                 and area >= w * h * 0.18
-                and _pad_contrasts_background(hsv, box)
+                and _pad_contrasts_background(hsv, mask, box)
             ):
                 if _pad_has_overhead_hazard(pixels, box, cube_width):
                     trap_pads.append(box)
@@ -774,6 +819,7 @@ def find_interactive_objects(
                 and 0.55 <= w / h <= 1.75
                 and area >= w * h * 0.22
                 and _is_real_jump_orb(pixels, hsv, box, area, floor_y, cube_width)
+                and not _orb_has_ahead_hazard(pixels, box, cube_width)
             ):
                 orbs.append(box)
     return (

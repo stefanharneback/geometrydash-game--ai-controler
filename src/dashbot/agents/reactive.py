@@ -16,6 +16,7 @@ class ReactivePlayer:
         self._last_portal_ms: float | None = None
         self._flight_probe: tuple[bool, list[tuple[float, float]]] | None = None
         self._recent_pad: tuple[Box, float] | None = None
+        self._recent_orb: tuple[Box, float] | None = None
 
     def _reset_motion_state(self) -> None:
         self._previous_gap = None
@@ -25,6 +26,7 @@ class ReactivePlayer:
         self._flip_evidence = 0
         self._flight_probe = None
         self._recent_pad = None
+        self._recent_orb = None
 
     def _portal_gravity_flip(self, scene: Scene, presented_ms: float) -> bool | None:
         if scene.player is None or not scene.gravity_portals:
@@ -142,6 +144,7 @@ class ReactivePlayer:
             self._previous_clearance = None
             self._previous_support = None
             self._recent_pad = None
+            self._recent_orb = None
             self._flight_held = self._fly(scene, presented_ms, frame_age_ms)
             return self._flight_held
         if (
@@ -151,7 +154,8 @@ class ReactivePlayer:
         ):
             return self._flight_held
         self._previous_flight = None
-        if self._should_hit_orb(scene, frame_age_ms):
+        orbs = self._effective_jump_orbs(scene, presented_ms)
+        if self._should_hit_orb(scene, frame_age_ms, orbs):
             self._previous_gap = None
             return True
         pads = self._effective_jump_pads(scene, presented_ms)
@@ -182,9 +186,9 @@ class ReactivePlayer:
         if landing_on_floor and scene.next_obstacle is not None:
             obs = scene.next_obstacle
             width = scene.cube_width or scene.player.width
-            if obs.left - scene.player.right <= width * 1.2 and any(
+            if obs.left - scene.player.right <= width * 1.4 and any(
                 abs(surface.left - obs.left) <= 6
-                and abs(surface.y - obs.top) <= 6
+                and surface.y <= obs.top + 6
                 and scene.feet_y <= surface.y - width * 0.25
                 and not any(
                     spike.left < surface.right
@@ -207,6 +211,7 @@ class ReactivePlayer:
                 if obstacle.left >= scene.player.center_x
                 and width * 0.50 <= height - obstacle.y < width * 1.35
             ]
+        edge_gap: int | None = None
         if scene.player is not None and platform is not None:
             # Decide before contact so a narrow platform remains jumpable.
             gaps = [
@@ -231,10 +236,27 @@ class ReactivePlayer:
                 if platform.right - platform.left >= width * 2.45:
                     takeoff = self._platform_takeoff(scene, platform.right, platform.y)
                 if takeoff is None:
-                    gaps.append(round(platform.right - scene.player.center_x))
+                    edge_gap = round(platform.right - scene.player.center_x)
+                    gaps.append(edge_gap)
             gap = min(gaps, default=None)
         elif low_platform_gaps:
             gap = min(low_platform_gaps) if gap is None else min(gap, *low_platform_gaps)
+        if (
+            platform is not None
+            and scene.player is not None
+            and edge_gap is not None
+            and gap == edge_gap
+            and edge_gap > (scene.cube_width or scene.player.width) * 0.45
+        ):
+            w = scene.cube_width or scene.player.width
+            if any(
+                surface.left < scene.player.right + w * 0.35
+                and surface.right > scene.player.center_x + w * 0.15
+                and w * 1.4 <= platform.y - surface.y <= w * 3.8
+                for surface in scene.platforms
+            ):
+                self._previous_gap = None
+                return False
         if (
             scene.grounded or platform is not None or landing_on_floor
         ) and self._approaching_jump_pad(scene, height, gap, pads):
@@ -287,13 +309,31 @@ class ReactivePlayer:
                     lead -= width * 0.48
             elif any(
                 abs(obs.left - scene.player.right - gap) < width * 0.15
-                and obs.height >= width * 1.45
+                and obs.height >= width * 1.72
+                and obs.width <= width * 1.65
                 for obs in (*scene.obstacles, *scene.raised_obstacles)
             ):
                 lead = min(
                     width * 2.55,
                     max(lead, width * 2.05 + speed * (35 + frame_age) * 0.4),
                 )
+            elif platform is None and scene.floor_y is not None:
+                single_spike = next(
+                    (
+                        obs
+                        for obs in scene.obstacles
+                        if abs(obs.left - scene.player.right - gap) < width * 0.15
+                        and obs.width <= width * 1.35
+                        and obs.height <= width * 1.15
+                    ),
+                    None,
+                )
+                if single_spike is not None and any(
+                    width * 2.2 <= surface.left - single_spike.right <= width * 4.5
+                    and width * 2.2 <= scene.floor_y - surface.y <= width * 3.8
+                    for surface in scene.platforms
+                ):
+                    lead = max(lead, width * 1.72)
         if landing_on_floor and platform is None:
             lead += min(scene.player.width * 1.6, clearance * 0.65)
         if clearance is not None and abs(clearance) < scene.player.width * 0.18:
@@ -320,6 +360,20 @@ class ReactivePlayer:
             if abs(spike.left - scene.player.right - gap) < width * 0.15
         ]
         if not matching:
+            if scene.floor_y is None:
+                return None
+            for obs in scene.obstacles:
+                if (
+                    abs(obs.left - scene.player.right - gap) < width * 0.15
+                    and obs.width > width * 3.5
+                ):
+                    for surface in scene.platforms:
+                        if (
+                            width * 0.65 <= scene.floor_y - surface.y <= width * 1.35
+                            and width * 2.35 <= surface.left - obs.left <= width * 3.55
+                            and surface.left < obs.right
+                        ):
+                            return float(surface.left - obs.left)
             return None
         first = min(matching, key=lambda spike: spike.left)
         cluster_left = first.left
@@ -443,18 +497,43 @@ class ReactivePlayer:
         )
         return (best_top + best_bottom) / 2
 
+    def _effective_jump_orbs(self, scene: Scene, presented_ms: float) -> tuple[Box, ...]:
+        if scene.player is None:
+            return scene.jump_orbs
+        width = scene.cube_width or scene.player.width
+        upcoming = [
+            orb for orb in scene.jump_orbs if orb.right >= scene.player.left - width * 0.15
+        ]
+        if upcoming:
+            nearest = min(upcoming, key=lambda orb: orb.left)
+            self._recent_orb = (nearest, presented_ms)
+            return scene.jump_orbs
+        if self._recent_orb is not None:
+            orb, orb_ms = self._recent_orb
+            dt = presented_ms - orb_ms
+            if 0 < dt <= 90:
+                shift = round(width * 0.0105 * dt)
+                projected = Box(orb.left - shift, orb.top, orb.width, orb.height)
+                if projected.right >= scene.player.left - width * 0.15:
+                    return (*scene.jump_orbs, projected)
+            self._recent_orb = None
+        return scene.jump_orbs
+
     @staticmethod
-    def _should_hit_orb(scene: Scene, frame_age_ms: float) -> bool:
-        if scene.player is None or not scene.jump_orbs:
+    def _should_hit_orb(
+        scene: Scene, frame_age_ms: float, orbs: tuple[Box, ...] | None = None,
+    ) -> bool:
+        candidates = scene.jump_orbs if orbs is None else orbs
+        if scene.player is None or not candidates:
             return False
         width = scene.cube_width or scene.player.width
         advance = width * 0.0105 * (35.0 + min(60.0, max(0.0, frame_age_ms)))
         return any(
             orb.left <= scene.player.right + advance + width * 0.35
             and orb.right >= scene.player.left - width * 0.15
-            and abs(orb.center_y - scene.player.center_y) <= width * 1.15
+            and -width * 1.15 <= orb.center_y - scene.player.center_y <= width * 1.45
             and (not scene.grounded or orb.center_y < scene.player.center_y)
-            for orb in scene.jump_orbs
+            for orb in candidates
         )
 
     def _effective_jump_pads(self, scene: Scene, presented_ms: float) -> tuple[Box, ...]:

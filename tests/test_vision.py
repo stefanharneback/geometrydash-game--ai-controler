@@ -418,3 +418,52 @@ class VisionTests(unittest.TestCase):
 
         self.assertEqual(scene.jump_pads, ())
         self.assertEqual(scene.jump_orbs, ())
+
+    def test_excludes_multi_pixel_floor_edge_from_platforms(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 267), (639, 267), (245, 245, 245), 1)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 236), (250, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (350, 200), (450, 220), (20, 10, 20), -1)
+        cv2.rectangle(pixels, (350, 200), (450, 220), (245, 245, 245), 1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.floor_y, 268)
+        self.assertTrue(all(surface.y < 260 for surface in scene.platforms), scene.platforms)
+        self.assertTrue(any(surface.y == 200 for surface in scene.platforms))
+
+    def test_keeps_arched_pad_with_dark_corners_and_flags_thin_trap_pad(self) -> None:
+        pixels = np.full((360, 640, 3), (80, 10, 40), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (250, 266), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (280, 265), (298, 267), (0, 240, 255), -1)
+        cv2.rectangle(pixels, (286, 261), (292, 265), (0, 240, 255), -1)
+        cv2.rectangle(pixels, (380, 265), (398, 267), (0, 240, 255), -1)
+        cv2.rectangle(pixels, (370, 95), (455, 175), (10, 5, 10), -1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_pads), 1)
+        self.assertAlmostEqual(scene.jump_pads[0].center_x, 289, delta=2)
+        self.assertTrue(any(abs(box.left - 380) <= 2 for box in scene.obstacles))
+
+    def test_detects_particle_inflated_orb_and_skips_trap_orb_before_hanging_spikes(self) -> None:
+        pixels = np.full((360, 640, 3), (80, 110, 10), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 150), (250, 180), (0, 245, 0), -1)
+        cv2.circle(pixels, (340, 170), 9, (92, 253, 255), -1)
+        cv2.circle(pixels, (340, 170), 12, (255, 255, 255), 2)
+        cv2.circle(pixels, (340, 151), 5, (0, 235, 255), -1)
+        cv2.circle(pixels, (340, 188), 5, (0, 235, 255), -1)
+        cv2.rectangle(pixels, (440, 141), (458, 159), (92, 253, 255), -1)
+        cv2.rectangle(pixels, (437, 138), (461, 162), (255, 255, 255), 2)
+        cv2.rectangle(pixels, (495, 50), (530, 120), (15, 10, 15), -1)
+        cv2.rectangle(pixels, (495, 50), (530, 120), (245, 245, 245), 2)
+        cv2.rectangle(pixels, (560, 145), (578, 163), (20, 20, 20), -1)
+        cv2.rectangle(pixels, (560, 145), (578, 163), (0, 235, 255), 2)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(len(scene.jump_orbs), 1)
+        self.assertAlmostEqual(scene.jump_orbs[0].center_x, 340, delta=4)
