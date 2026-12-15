@@ -831,3 +831,115 @@ class ReactivePlayerTests(unittest.TestCase):
         )
 
         self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_ship_releases_early_on_fast_climb_to_avoid_ceiling_overshoot(self) -> None:
+        player = ReactivePlayer()
+        saw = (Box(313, 181, 132, 133),)
+        s0 = Scene(
+            Box(216, 238, 42, 30), 348, (), flying=True,
+            cube_width=33.28, ceiling_y=11, flight_obstacles=saw,
+        )
+        s1 = Scene(
+            Box(216, 203, 42, 30), 348, (), flying=True,
+            cube_width=33.28, ceiling_y=11, flight_obstacles=saw,
+        )
+        s2 = Scene(
+            Box(220, 148, 39, 44), 348, (), flying=True,
+            cube_width=33.28, ceiling_y=11, flight_obstacles=saw,
+        )
+
+        self.assertTrue(player.choose_jump(s0, 0.0, 16.0))
+        self.assertTrue(player.choose_jump(s1, 150.0, 16.0))
+        self.assertFalse(player.choose_jump(s2, 290.0, 16.0))
+
+    def test_flips_gravity_when_player_is_occluded_inside_portal(self) -> None:
+        player = ReactivePlayer()
+        pixels = np.full((360, 640, 3), (80, 110, 10), dtype=np.uint8)
+        approaching = Scene(
+            Box(216, 113, 40, 40), 258, (), cube_width=33.28,
+            gravity_portals=(Portal(Box(261, 136, 46, 78), "gravity_up"),),
+        )
+        occluded = Scene(
+            None, 258, (), cube_width=33.28,
+            gravity_portals=(Portal(Box(524, 136, 44, 78), "gravity_down"),),
+        )
+        past = Scene(
+            Box(217, 124, 35, 34), 258, (), cube_width=33.28,
+            gravity_portals=(Portal(Box(466, 136, 44, 78), "gravity_down"),),
+        )
+
+        player.act(Frame(pixels, 0.0), approaching, 16.0, False)
+        self.assertFalse(player._inverted)
+        player.act(Frame(pixels, 150.0), occluded, 16.0, False)
+        self.assertFalse(player._inverted)
+        player.act(Frame(pixels, 300.0), past, 16.0, False)
+        self.assertTrue(player._inverted)
+
+    def test_times_platform_jump_toward_upcoming_orb_and_waits_for_center_on_orb_chain(self) -> None:
+        plat = Surface(48, 284, 247)
+        orb = Box(386, 197, 33, 32)
+        early_plat = Scene(
+            Box(221, 217, 30, 30), 281, (),
+            platforms=(plat,), jump_orbs=(orb,), cube_width=33.28,
+        )
+        ready_plat = Scene(
+            Box(243, 217, 30, 30), 281, (),
+            platforms=(plat,), jump_orbs=(orb,), cube_width=33.28,
+        )
+        self.assertFalse(ReactivePlayer().choose_jump(early_plat, 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(ready_plat, 0.0, 0.0))
+
+        cube = Box(218, 175, 34, 34)
+        early_chain = Scene(
+            cube, 280, (), cube_width=33.28,
+            jump_orbs=(Box(256, 200, 28, 28), Box(396, 155, 28, 28)),
+        )
+        centered_chain = Scene(
+            cube, 280, (), cube_width=33.28,
+            jump_orbs=(Box(224, 200, 28, 28), Box(364, 155, 28, 28)),
+        )
+        self.assertFalse(ReactivePlayer._should_hit_orb(early_chain, 16.0))
+        self.assertTrue(ReactivePlayer._should_hit_orb(centered_chain, 16.0))
+
+    def test_walks_off_supported_bottom_edge_blackout_step_when_no_platform_is_reachable(self) -> None:
+        distant = Scene(
+            Box(215, 288, 33, 33),
+            None,
+            (),
+            platforms=(Surface(165, 232, 320), Surface(435, 469, 301)),
+            cube_width=33.28,
+            frame_height=360,
+        )
+        reachable = Scene(
+            Box(215, 288, 33, 33),
+            None,
+            (),
+            platforms=(Surface(165, 232, 320), Surface(330, 364, 301)),
+            cube_width=33.28,
+            frame_height=360,
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(distant, 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(reachable, 0.0, 0.0))
+
+    def test_does_not_drop_below_spikes_onto_hazardous_floor(self) -> None:
+        cube = Box(221, 202, 30, 30)
+        pillar = Surface(189, 223, 234)
+        overhead_spike = (Box(329, 183, 20, 17),)
+        hazardous = Scene(
+            cube, 266, (),
+            platforms=(pillar,),
+            raised_obstacles=overhead_spike,
+            floor_hazards=(Surface(250, 300, 266),),
+            cube_width=33.28,
+        )
+        clear = Scene(
+            cube, 266, (),
+            platforms=(pillar,),
+            raised_obstacles=overhead_spike,
+            floor_hazards=(),
+            cube_width=33.28,
+        )
+
+        self.assertTrue(ReactivePlayer().choose_jump(hazardous, 0.0, 0.0))
+        self.assertFalse(ReactivePlayer().choose_jump(clear, 0.0, 0.0))

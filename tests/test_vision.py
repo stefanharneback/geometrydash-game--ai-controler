@@ -582,3 +582,64 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(any(abs(surface.y - 305) <= 2 for surface in scene.platforms))
         self.assertTrue(any(abs(surface.y - 339) <= 2 for surface in scene.platforms))
         self.assertEqual(scene.raised_obstacles, ())
+
+    def test_merges_platform_split_by_chain_base_and_bridges_cube_near_lamp_base(self) -> None:
+        pixels = np.full((360, 640, 3), (120, 0, 180), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        # 4-block platform with player cube + 6px black lamp base breaking the top edge
+        cv2.rectangle(pixels, (160, 232), (294, 248), (15, 10, 15), -1)
+        cv2.rectangle(pixels, (160, 232), (294, 248), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (218, 201), (248, 231), (0, 245, 0), -1)
+        cv2.rectangle(pixels, (249, 230), (255, 233), (10, 10, 10), -1)
+        # 3-slab platform split by a 12px golden chain base in the middle
+        cv2.rectangle(pixels, (380, 180), (482, 194), (15, 10, 15), -1)
+        cv2.rectangle(pixels, (380, 180), (482, 194), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (425, 178), (437, 182), (40, 210, 255), -1)
+
+        scene = analyze(pixels)
+
+        low_plats = [s for s in scene.platforms if abs(s.y - 232) <= 2]
+        high_plats = [s for s in scene.platforms if abs(s.y - 180) <= 2]
+        self.assertTrue(any(s.right - s.left >= 95 for s in low_plats), low_plats)
+        self.assertTrue(any(s.right - s.left >= 95 for s in high_plats), high_plats)
+
+    def test_detects_flipped_gradient_pillar_with_bright_edge_glow(self) -> None:
+        pixels = np.full((360, 640, 3), (0, 170, 0), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 237), (250, 266), (0, 245, 0), -1)
+        # 1-block wide pillar with enclosed white borders, bright fade (+1..+13), and black back half
+        cv2.rectangle(pixels, (300, 212), (333, 245), (10, 10, 10), -1)
+        cv2.rectangle(pixels, (301, 213), (332, 225), (200, 220, 200), -1)
+        cv2.rectangle(pixels, (300, 212), (333, 245), (245, 245, 245), 1)
+        # Floating 1-block white bar over uniform green sky must remain rejected
+        cv2.line(pixels, (420, 150), (453, 150), (245, 245, 245), 1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(any(abs(surface.y - 212) <= 2 for surface in scene.platforms), scene.platforms)
+        self.assertFalse(any(abs(surface.y - 150) <= 2 for surface in scene.platforms), scene.platforms)
+
+    def test_detects_dark_floor_spike_base_behind_bright_background_spikes(self) -> None:
+        pixels = np.full((360, 640, 3), (65, 18, 60), dtype=np.uint8)
+        cv2.line(pixels, (0, 266), (639, 266), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 236), (250, 265), (0, 245, 0), -1)
+        for offset in (250, 275, 300):
+            tri = np.array([(offset, 265), (offset + 12, 240), (offset + 24, 265)])
+            cv2.fillPoly(pixels, [tri], (20, 220, 120))
+        cv2.rectangle(pixels, (250, 258), (330, 265), (0, 0, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(
+            any(h.left <= 255 and h.right >= 325 and h.y == 266 for h in scene.floor_hazards),
+            scene.floor_hazards,
+        )
+        self.assertFalse(any(h.left >= 360 for h in scene.floor_hazards), scene.floor_hazards)
+
+    def test_ignores_blackout_sky_in_find_dark_hazards(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.rectangle(pixels, (160, 333), (330, 355), (245, 245, 245), 1)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.floor_hazards, ())

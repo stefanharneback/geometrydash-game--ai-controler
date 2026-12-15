@@ -552,11 +552,23 @@ def find_dark_hazards(
     for surface in surfaces:
         if surface.right - surface.left < cube_width * 2.6 or surface.y < cube_width * 0.4:
             continue
+        sky = pixels[
+            max(0, surface.y - round(cube_width * 1.15)) : max(0, surface.y - round(cube_width * 0.45)),
+            surface.left:surface.right,
+        ]
+        if sky.size and float(np.median(sky.max(axis=2))) < 30.0:
+            continue
         band = pixels[
             surface.y - round(cube_width * 0.38):surface.y - 3,
             surface.left:surface.right,
         ]
         dark = (band.max(axis=2) < 60).mean(axis=0) > 0.34
+        base = pixels[
+            max(0, surface.y - round(cube_width * 0.24)) : max(0, surface.y - 1),
+            surface.left:surface.right,
+        ]
+        if base.size:
+            dark = dark | ((base.max(axis=2) < 28).mean(axis=0) > 0.45)
         hazards.extend(
             Surface(surface.left + span.left, surface.left + span.right, span.y)
             for span in runs(dark, surface.y) if span.right - span.left > cube_width * 0.12
@@ -605,9 +617,12 @@ def find_platforms(
         # The cube can hide the middle of a continuous platform top.
         region = region.copy()
         left, right = player.left - 3, player.right + 3
-        if 2 <= left < right < region.shape[1] - 2:
+        if 5 <= left < right < region.shape[1] - 5:
+            reach = max(12, round(cube_width * 0.55))
             for y in range(max(0, player.top), min(region.shape[0], player.bottom + 5)):
-                if region[y, left - 2:left].all() and region[y, right:right + 2].all():
+                left_run = region[y, max(0, left - reach) : left]
+                right_run = region[y, right : min(region.shape[1], right + reach)]
+                if int((left_run > 0).sum()) >= 5 and int((right_run > 0).sum()) >= 5:
                     region[y, left:right] = 255
     kernel = np.ones((1, round(cube_width * 0.58)), dtype=np.uint8)
     horizontal = cv2.morphologyEx(region, cv2.MORPH_OPEN, kernel)
@@ -618,7 +633,27 @@ def find_platforms(
         interior = pixels[y + height + 1 : y + height + 5, left + 4 : right - 4]
         interior_median = float(np.median(interior.max(axis=2))) if interior.size else 255.0
         if width < cube_width * 1.5 and (not interior.size or interior_median > 115):
-            continue
+            y_end = min(pixels.shape[0], y + round(cube_width * 0.88))
+            y_mid = min(y_end, y + round(cube_width * 0.42))
+            deeper = pixels[y_mid:y_end, left + 4 : right - 4]
+            deeper_median = float(np.median(deeper.max(axis=2))) if deeper.size else 255.0
+            left_wall = white[y + 2 : y_end, max(0, left - 2) : min(white.shape[1], left + 3)]
+            right_wall = white[y + 2 : y_end, max(0, right - 3) : min(white.shape[1], right + 2)]
+            enclosed = (
+                left_wall.size > 0
+                and right_wall.size > 0
+                and float(left_wall.any(axis=1).mean()) >= 0.65
+                and float(right_wall.any(axis=1).mean()) >= 0.65
+            )
+            if (
+                not interior.size
+                or not deeper.size
+                or not enclosed
+                or deeper_median > 75.0
+                or interior_median - deeper_median < 35.0
+            ):
+                continue
+            interior_median = deeper_median
         # A horizontal seam inside a solid column is covered by its top, unless sky separates them.
         covered = False
         for overlap in platforms:
@@ -661,7 +696,29 @@ def find_platforms(
         if covered:
             continue
         platforms.append(Surface(left, right, y))
-    return tuple(sorted(platforms, key=lambda surface: surface.right, reverse=True))
+    merged: list[Surface] = []
+    max_seam = round(cube_width * 0.58)
+    for surface in sorted(platforms, key=lambda item: (item.left, item.y)):
+        match_idx = None
+        for idx, existing in enumerate(merged):
+            if abs(surface.y - existing.y) <= 2 and surface.left <= existing.right + max_seam:
+                if surface.left > existing.right:
+                    seam_y = min(existing.y, surface.y)
+                    seam_interior = pixels[seam_y + 2 : seam_y + 7, existing.right : surface.left]
+                    if seam_interior.size and float(np.median(seam_interior.max(axis=2))) > 115.0:
+                        continue
+                match_idx = idx
+                break
+        if match_idx is not None:
+            existing = merged[match_idx]
+            merged[match_idx] = Surface(
+                min(existing.left, surface.left),
+                max(existing.right, surface.right),
+                min(existing.y, surface.y),
+            )
+        else:
+            merged.append(surface)
+    return tuple(sorted(merged, key=lambda surface: surface.right, reverse=True))
 
 
 def find_raised_obstacles(
