@@ -495,3 +495,36 @@ class VisionTests(unittest.TestCase):
         scene = analyze(pixels)
 
         self.assertIn("gravity_down", [portal.kind for portal in scene.gravity_portals])
+
+    def test_tracks_lime_ship_on_bright_pulsed_emerald_green_background(self) -> None:
+        pixels = np.full((360, 640, 3), (0, 215, 0), dtype=np.uint8)
+        cv2.line(pixels, (0, 11), (639, 11), (245, 245, 245), 1)
+        cv2.line(pixels, (0, 348), (639, 348), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (214, 175), (257, 191), (20, 245, 115), -1)
+
+        scene = analyze(pixels)
+
+        self.assertIsNotNone(scene.player)
+        self.assertTrue(scene.flying)
+        self.assertAlmostEqual(scene.player.center_x, 235.5, delta=4)
+
+    def test_slices_wide_tall_diagonal_flight_staircase_into_stepped_columns(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 12), (639, 12), (245, 245, 245), 1)
+        cv2.line(pixels, (0, 348), (639, 348), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (214, 150), (256, 166), (0, 245, 0), -1)
+        for index in range(5):
+            left = 280 + index * 32
+            top = 16 + index * 32
+            cv2.rectangle(pixels, (left, top), (left + 34, top + 34), (15, 10, 15), -1)
+            cv2.rectangle(pixels, (left, top), (left + 34, top + 34), (245, 245, 245), 2)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(scene.flying)
+        self.assertGreaterEqual(len(scene.flight_obstacles), 3)
+        self.assertLess(max(box.height for box in scene.flight_obstacles), 115)
+        self.assertTrue(
+            all(box.width <= scene.cube_width * 1.1 + 2 for box in scene.flight_obstacles),
+            scene.flight_obstacles,
+        )

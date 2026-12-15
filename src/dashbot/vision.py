@@ -316,11 +316,25 @@ def _find_player(
     # Bright lime separates the avatar from bright-green level backgrounds; fall
     # back to dimmer shades only when the bright mask has not flooded.
     bright = cv2.inRange(player_hsv, (41, 170, 205), (67, 255, 255))
+    bright_count = cv2.countNonZero(bright)
     player, flying = _match_player_mask(bright, width, cube_width)
     centered = player is not None and abs(player.center_x - width * 0.368) <= cube_width * 0.28
     if (
         not centered
-        and cv2.countNonZero(bright) < player_hsv.shape[0] * player_hsv.shape[1] * 0.25
+        and bright_count >= player_hsv.shape[0] * player_hsv.shape[1] * 0.20
+    ):
+        lime = cv2.inRange(player_hsv, (35, 160, 175), (54, 255, 255))
+        lime_player, lime_flying = _match_player_mask(lime, width, cube_width)
+        if lime_player is not None and (
+            player is None
+            or abs(lime_player.center_x - width * 0.368)
+            < abs(player.center_x - width * 0.368)
+        ):
+            player, flying = lime_player, lime_flying
+            centered = abs(player.center_x - width * 0.368) <= cube_width * 0.28
+    if (
+        not centered
+        and bright_count < player_hsv.shape[0] * player_hsv.shape[1] * 0.25
     ):
         dim = cv2.inRange(player_hsv, (41, 170, 125), (67, 255, 255))
         dim_player, dim_flying = _match_player_mask(dim, width, cube_width)
@@ -628,9 +642,28 @@ def find_flight_obstacles(
         ):
             abs_left = start_x + x
             abs_top = top_bound + y
-            core = pixels[abs_top : abs_top + h, abs_left : abs_left + w]
-            if (core.max(axis=2) < 120).mean() > 0.15:
-                boxes.append(Box(abs_left, abs_top, w, h))
+            if w > cube_width * 2.2 and h > cube_width * 2.2:
+                local_mask = np.zeros((h, w), dtype=np.uint8)
+                cv2.drawContours(
+                    local_mask, [contour], -1, 255, thickness=-1, offset=(-x, -y),
+                )
+                step = max(8, round(cube_width))
+                for cx0 in range(0, w, step):
+                    cx1 = min(w, cx0 + step)
+                    rows = np.flatnonzero(local_mask[:, cx0:cx1].any(axis=1))
+                    if not rows.size:
+                        continue
+                    ry0 = int(rows[0])
+                    ry1 = int(rows[-1]) + 1
+                    ch = ry1 - ry0
+                    if ch >= cube_width * 0.35:
+                        core = pixels[abs_top + ry0 : abs_top + ry1, abs_left + cx0 : abs_left + cx1]
+                        if (core.max(axis=2) < 120).mean() > 0.12:
+                            boxes.append(Box(abs_left + cx0, abs_top + ry0, cx1 - cx0, ch))
+            else:
+                core = pixels[abs_top : abs_top + h, abs_left : abs_left + w]
+                if (core.max(axis=2) < 120).mean() > 0.15:
+                    boxes.append(Box(abs_left, abs_top, w, h))
     return tuple(sorted(boxes, key=lambda box: box.left))
 
 

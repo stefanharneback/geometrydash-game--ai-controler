@@ -548,3 +548,121 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertTrue(player._inverted)
         player.act(Frame(pixels, 90.0), occluded, 0.0, False)
         self.assertFalse(player._inverted)
+
+    def test_does_not_step_down_through_overhead_coin_pillar(self) -> None:
+        cube = Box(218, 141, 33, 33)
+        scene = Scene(
+            cube,
+            309,
+            (),
+            platforms=(
+                Surface(198, 232, 174),
+                Surface(315, 349, 276),
+                Surface(315, 349, 141),
+            ),
+            cube_width=33.28,
+        )
+
+        self.assertTrue(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_flips_inverted_ship_when_pinned_on_wrong_boundary(self) -> None:
+        player = ReactivePlayer()
+        player._inverted = True
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 11), (639, 11), (245, 245, 245), 1)
+        cv2.line(pixels, (0, 348), (639, 348), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (218, 319), (252, 334), (0, 245, 0), -1)
+        scene = analyze(pixels)
+
+        for ms in (0.0, 75.0, 150.0):
+            player.act(Frame(pixels, ms), scene, 0.0, False)
+
+        self.assertFalse(player._inverted)
+
+    def test_ship_navigates_diagonal_staircase_using_near_horizon(self) -> None:
+        ship = Box(213, 80, 44, 24)
+        upper_stairs = (
+            Box(280, 14, 34, 65),
+            Box(314, 48, 34, 65),
+            Box(348, 82, 34, 65),
+            Box(382, 116, 34, 65),
+            Box(416, 150, 34, 65),
+        )
+        lower_stairs = (
+            Box(245, 248, 34, 97),
+            Box(279, 281, 34, 64),
+            Box(313, 313, 34, 32),
+        )
+        scene = Scene(
+            ship,
+            348,
+            (),
+            flying=True,
+            cube_width=33.28,
+            ceiling_y=11,
+            flight_obstacles=(*upper_stairs, *lower_stairs),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_delays_raised_spike_jump_under_hanging_spike_and_walks_off_under_low_ceiling(self) -> None:
+        for ceiling_y in (77, 60):
+            with self.subTest(ceiling_y=ceiling_y):
+                hanging = Scene(
+                    Box(220, 165, 30, 30),
+                    268,
+                    (),
+                    platforms=(Surface(150, 340, 195), Surface(215, 260, ceiling_y)),
+                    raised_obstacles=(Box(282, 165, 28, 28),),
+                    cube_width=33.28,
+                )
+                self.assertFalse(ReactivePlayer().choose_jump(hanging, 0.0, 0.0))
+
+        low_ceiling_edge = Scene(
+            Box(220, 172, 30, 30),
+            304,
+            (),
+            platforms=(Surface(180, 248, 204), Surface(232, 390, 101)),
+            cube_width=33.28,
+        )
+        self.assertFalse(ReactivePlayer().choose_jump(low_ceiling_edge, 0.0, 0.0))
+
+    def test_waits_for_center_orb_hit_before_far_higher_floating_slab(self) -> None:
+        cube = Box(218, 145, 34, 34)
+        early = Scene(
+            cube,
+            280,
+            (),
+            platforms=(Surface(394, 460, 145),),
+            cube_width=33.28,
+            jump_orbs=(Box(265, 170, 18, 18),),
+        )
+        centered = Scene(
+            cube,
+            280,
+            (),
+            platforms=(Surface(364, 430, 145),),
+            cube_width=33.28,
+            jump_orbs=(Box(235, 170, 18, 18),),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(early, 0.0, 16.0))
+        self.assertTrue(ReactivePlayer().choose_jump(centered, 0.0, 16.0))
+
+    def test_does_not_early_prejump_triple_spike_while_landing_on_floor(self) -> None:
+        player = ReactivePlayer()
+        high = Scene(
+            Box(218, 134, 34, 34),
+            268,
+            (Box(358, 238, 32, 30), Box(391, 238, 32, 30), Box(424, 238, 32, 30)),
+            cube_width=33.28,
+        )
+        low = Scene(
+            Box(218, 195, 34, 34),
+            268,
+            (Box(325, 238, 32, 30), Box(358, 238, 32, 30), Box(391, 238, 32, 30)),
+            cube_width=33.28,
+        )
+
+        self.assertFalse(player.choose_jump(high, 0.0, 0.0))
+        self.assertFalse(player.choose_jump(low, 32.0, 0.0))
