@@ -528,3 +528,19 @@ class VisionTests(unittest.TestCase):
             all(box.width <= scene.cube_width * 1.1 + 2 for box in scene.flight_obstacles),
             scene.flight_obstacles,
         )
+
+    def test_ship_prefers_cyan_cockpit_over_larger_green_ceiling_spikes(self) -> None:
+        pixels = np.full((360, 640, 3), (0, 215, 0), dtype=np.uint8)
+        cv2.line(pixels, (0, 11), (639, 11), (245, 245, 245), 1)
+        cv2.line(pixels, (0, 348), (639, 348), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (180, 12), (300, 54), (20, 245, 115), -1)
+        cv2.rectangle(pixels, (214, 164), (256, 178), (20, 245, 115), -1)
+        cv2.rectangle(pixels, (226, 148), (242, 159), (20, 245, 115), -1)
+        cv2.rectangle(pixels, (224, 160), (246, 164), (255, 245, 0), -1)
+        cv2.rectangle(pixels, (231, 151), (237, 156), (255, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(scene.flying)
+        self.assertIsNotNone(scene.player)
+        self.assertAlmostEqual(scene.player.center_y, 163, delta=10)

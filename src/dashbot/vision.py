@@ -279,17 +279,34 @@ def _find_horizontal_boundary(
     return int(rows[-1] if pick_last else rows[0]), lines
 
 
+def _has_player_cyan(
+    player_hsv: NDArray[np.uint8] | None,
+    left: int,
+    top: int,
+    width: int,
+    height: int,
+) -> bool:
+    if player_hsv is None:
+        return False
+    patch = player_hsv[max(0, top - 4):top + height + 4, max(0, left):left + width]
+    if patch.size == 0:
+        return False
+    return cv2.countNonZero(cv2.inRange(patch, (82, 160, 180), (100, 255, 255))) >= 6
+
+
 def _match_player_mask(
     green: NDArray[np.uint8],
     width: int,
     cube_width: float,
+    player_hsv: NDArray[np.uint8] | None = None,
 ) -> tuple[Box | None, bool]:
     _, _, stats, _ = cv2.connectedComponentsWithStats(green)
-    best_candidate = (False, 0)
+    best_candidate = (False, False, 0)
     player = None
     for left, y, w, h, area in stats[1:].tolist():
         centered = abs(left + w / 2 - width * 0.368) <= cube_width * 0.34
-        score = (centered, area)
+        has_cyan = _has_player_cyan(player_hsv, left, y, w, h)
+        score = (centered, has_cyan, area)
         if (
             0.55 * cube_width <= w <= 1.65 * cube_width
             and 0.55 * cube_width <= h <= 1.65 * cube_width
@@ -299,9 +316,18 @@ def _match_player_mask(
         ):
             player = Box(left, y, w, h)
             best_candidate = score
-    if player is None or abs(player.center_x - width * 0.368) > cube_width * 0.30:
-        ship = find_ship(green, width, cube_width)
-        if ship is not None:
+    player_has_cyan = best_candidate[1]
+    if (
+        player is None
+        or abs(player.center_x - width * 0.368) > cube_width * 0.30
+        or not player_has_cyan
+    ):
+        ship = find_ship(green, width, cube_width, player_hsv)
+        if ship is not None and (
+            player is None
+            or abs(player.center_x - width * 0.368) > cube_width * 0.30
+            or _has_player_cyan(player_hsv, ship.left, ship.top, ship.width, ship.height)
+        ):
             return ship, True
     return player, False
 
@@ -313,23 +339,39 @@ def _find_player(
     *,
     strict_center: bool = False,
 ) -> tuple[Box | None, bool]:
+    def _prefer_candidate(current: Box | None, candidate: Box | None) -> bool:
+        if candidate is None:
+            return False
+        if current is None:
+            return True
+        return (
+            _has_player_cyan(
+                player_hsv, candidate.left, candidate.top, candidate.width, candidate.height,
+            ),
+            -abs(candidate.center_x - width * 0.368),
+        ) > (
+            _has_player_cyan(
+                player_hsv, current.left, current.top, current.width, current.height,
+            ),
+            -abs(current.center_x - width * 0.368),
+        )
+
     # Bright lime separates the avatar from bright-green level backgrounds; fall
     # back to dimmer shades only when the bright mask has not flooded.
     bright = cv2.inRange(player_hsv, (41, 170, 205), (67, 255, 255))
     bright_count = cv2.countNonZero(bright)
-    player, flying = _match_player_mask(bright, width, cube_width)
+    player, flying = _match_player_mask(bright, width, cube_width, player_hsv)
     centered = player is not None and abs(player.center_x - width * 0.368) <= cube_width * 0.28
+    player_has_cyan = player is not None and _has_player_cyan(
+        player_hsv, player.left, player.top, player.width, player.height,
+    )
     if (
-        not centered
+        (not centered or not player_has_cyan)
         and bright_count >= player_hsv.shape[0] * player_hsv.shape[1] * 0.20
     ):
         lime = cv2.inRange(player_hsv, (35, 160, 175), (54, 255, 255))
-        lime_player, lime_flying = _match_player_mask(lime, width, cube_width)
-        if lime_player is not None and (
-            player is None
-            or abs(lime_player.center_x - width * 0.368)
-            < abs(player.center_x - width * 0.368)
-        ):
+        lime_player, lime_flying = _match_player_mask(lime, width, cube_width, player_hsv)
+        if _prefer_candidate(player, lime_player):
             player, flying = lime_player, lime_flying
             centered = abs(player.center_x - width * 0.368) <= cube_width * 0.28
     if (
@@ -337,12 +379,8 @@ def _find_player(
         and bright_count < player_hsv.shape[0] * player_hsv.shape[1] * 0.25
     ):
         dim = cv2.inRange(player_hsv, (41, 170, 125), (67, 255, 255))
-        dim_player, dim_flying = _match_player_mask(dim, width, cube_width)
-        if dim_player is not None and (
-            player is None
-            or abs(dim_player.center_x - width * 0.368)
-            < abs(player.center_x - width * 0.368)
-        ):
+        dim_player, dim_flying = _match_player_mask(dim, width, cube_width, player_hsv)
+        if _prefer_candidate(player, dim_player):
             player, flying = dim_player, dim_flying
     if strict_center and (
         player is None or abs(player.center_x - width * 0.368) > cube_width * 0.28
@@ -468,7 +506,12 @@ def find_dark_hazards(
     return tuple(hazards)
 
 
-def find_ship(green: NDArray[np.uint8], width: int, cube_width: float) -> Box | None:
+def find_ship(
+    green: NDArray[np.uint8],
+    width: int,
+    cube_width: float,
+    player_hsv: NDArray[np.uint8] | None = None,
+) -> Box | None:
     center = round(width * 0.368)
     left = center - round(cube_width * 0.68)
     right = center + round(cube_width * 0.68)
@@ -477,15 +520,20 @@ def find_ship(green: NDArray[np.uint8], width: int, cube_width: float) -> Box | 
     kernel = np.ones((join_gap, join_gap), dtype=np.uint8)
     connected = cv2.morphologyEx(region, cv2.MORPH_CLOSE, kernel)
     _, _, stats, _ = cv2.connectedComponentsWithStats(connected)
-    for x, y, w, h, area in sorted(stats[1:].tolist(), key=lambda row: -row[4]):
+    best_score = (False, 0)
+    best_ship = None
+    for x, y, w, h, area in stats[1:].tolist():
         if (
             0.83 * cube_width <= w
             and 0.4 * cube_width <= h <= 1.4 * cube_width
             and area >= cube_width**2 * 0.19
             and x + w / 2 > (right - left) * 0.38
         ):
-            return Box(left + x, y, w, h)
-    return None
+            score = (_has_player_cyan(player_hsv, left + x, y, w, h), area)
+            if score > best_score:
+                best_score = score
+                best_ship = Box(left + x, y, w, h)
+    return best_ship
 
 
 def find_platforms(

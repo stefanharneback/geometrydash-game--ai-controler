@@ -666,3 +666,80 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(player.choose_jump(high, 0.0, 0.0))
         self.assertFalse(player.choose_jump(low, 32.0, 0.0))
+
+    def test_does_not_delay_raised_spike_or_triple_spike_under_wide_corridor_roof(self) -> None:
+        corridor_scene = Scene(
+            Box(218, 155, 34, 34),
+            268,
+            (),
+            platforms=(Surface(140, 440, 189), Surface(169, 506, 88)),
+            raised_obstacles=(Box(279, 159, 29, 29),),
+            cube_width=33.28,
+        )
+        triple_under_hanging = Scene(
+            Box(218, 155, 34, 34),
+            268,
+            (),
+            platforms=(Surface(140, 440, 189), Surface(215, 260, 77)),
+            raised_obstacles=(
+                Box(282, 160, 29, 29),
+                Box(316, 160, 29, 29),
+                Box(350, 160, 29, 29),
+            ),
+            cube_width=33.28,
+        )
+
+        self.assertTrue(ReactivePlayer().choose_jump(corridor_scene, 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(triple_under_hanging, 0.0, 0.0))
+
+    def test_recognizes_triple_spike_adjacent_to_flat_landable_block(self) -> None:
+        unmerged = Scene(
+            Box(190, 223, 34, 34),
+            257,
+            (
+                Box(271, 228, 29, 29),
+                Box(305, 228, 29, 29),
+                Box(339, 229, 29, 28),
+                Box(370, 228, 34, 29),
+            ),
+            platforms=(Surface(370, 404, 228),),
+            cube_width=33.28,
+        )
+        merged = Scene(
+            Box(190, 223, 34, 34),
+            257,
+            (
+                Box(271, 228, 29, 29),
+                Box(305, 228, 29, 29),
+                Box(339, 228, 65, 29),
+            ),
+            platforms=(Surface(370, 404, 228),),
+            cube_width=33.28,
+        )
+
+        for scene in (unmerged, merged):
+            cluster = ReactivePlayer._spike_cluster_width(scene, 47, 33.28)
+            self.assertIsNotNone(cluster)
+            self.assertGreaterEqual(cluster, 33.28 * 2.35)
+            self.assertLessEqual(cluster, 33.28 * 3.55)
+            self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_suppresses_floor_prejump_when_descending_onto_pillar_past_floor_spike(self) -> None:
+        player = ReactivePlayer()
+        high = Scene(
+            Box(218, 126, 34, 34),
+            262,
+            (Box(280, 234, 29, 28),),
+            platforms=(Surface(310, 344, 199),),
+            cube_width=33.28,
+        )
+        low = Scene(
+            Box(218, 163, 34, 34),
+            262,
+            (Box(249, 234, 29, 28),),
+            platforms=(Surface(280, 314, 199),),
+            cube_width=33.28,
+        )
+
+        self.assertFalse(player.choose_jump(high, 0.0, 0.0))
+        self.assertFalse(player.choose_jump(low, 32.0, 0.0))

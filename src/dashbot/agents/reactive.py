@@ -215,13 +215,17 @@ class ReactivePlayer:
             and self._previous_clearance is not None
             and 0 <= clearance < min(self._previous_clearance, scene.player.width * 3.8)
         )
-        if landing_on_floor and scene.next_obstacle is not None:
-            obs = scene.next_obstacle
+        if landing_on_floor and scene.player is not None and scene.floor_y is not None:
             width = scene.cube_width or scene.player.width
-            if obs.left - scene.player.right <= width * 1.4 and any(
-                abs(surface.left - obs.left) <= 6
-                and surface.y <= obs.top + 6
-                and scene.feet_y <= surface.y - width * 0.25
+            if any(
+                scene.floor_y - surface.y >= width * 0.5
+                and surface.left <= scene.player.right + (
+                    width * 1.4 if scene.feet_y <= surface.y - width * 0.25 else width * 1.05
+                )
+                and surface.right > scene.player.left
+                and scene.feet_y <= surface.y + (
+                    width * 0.25 if surface.left <= scene.player.right else 3
+                )
                 and not any(
                     spike.left < surface.right
                     and spike.right > surface.left
@@ -290,14 +294,20 @@ class ReactivePlayer:
             ):
                 self._previous_gap = None
                 return False
-            if gap > w * 0.45 and any(
-                surface.left < scene.player.right + w * 0.35
-                and surface.right > scene.player.center_x + w * 0.05
-                and w * 1.4 <= platform.y - surface.y <= w * 4.6
-                for surface in scene.platforms
-            ):
-                self._previous_gap = None
-                return False
+            if gap > w * 0.45:
+                cluster_width = self._spike_cluster_width(scene, gap, w)
+                is_triple = (
+                    cluster_width is not None and w * 2.35 <= cluster_width <= w * 3.55
+                )
+                if not is_triple and any(
+                    surface.right - surface.left <= w * 3.2
+                    and surface.left < scene.player.right + w * 0.35
+                    and surface.right > scene.player.center_x + w * 0.05
+                    and w * 1.4 <= platform.y - surface.y <= w * 4.6
+                    for surface in scene.platforms
+                ):
+                    self._previous_gap = None
+                    return False
         if (
             scene.grounded or platform is not None or landing_on_floor
         ) and self._approaching_jump_pad(scene, height, gap, pads):
@@ -403,6 +413,18 @@ class ReactivePlayer:
             spike
             for spike in (*scene.obstacles, *scene.raised_obstacles)
             if spike.height < width * 1.15
+            and not any(
+                abs(surface.left - spike.left) <= 6
+                and surface.right >= spike.right - 6
+                and abs(surface.y - spike.top) <= 6
+                and not any(
+                    raised.left < surface.right
+                    and raised.right > surface.left
+                    and abs(raised.bottom - surface.y) < width * 0.25
+                    for raised in scene.raised_obstacles
+                )
+                for surface in scene.platforms
+            )
         ]
         matching = [
             spike
@@ -434,7 +456,21 @@ class ReactivePlayer:
                 abs(other.bottom - cluster_bottom) < width * 0.25
                 and cluster_left - 2 <= other.left <= cluster_right + width * 0.35
             ):
-                cluster_right = max(cluster_right, other.right)
+                effective_right = other.right
+                for surface in scene.platforms:
+                    if (
+                        other.left < surface.left <= other.right
+                        and abs(surface.right - other.right) <= 6
+                        and abs(surface.y - other.top) <= 6
+                        and not any(
+                            raised.left < surface.right
+                            and raised.right > surface.left
+                            and abs(raised.bottom - surface.y) < width * 0.25
+                            for raised in scene.raised_obstacles
+                        )
+                    ):
+                        effective_right = min(effective_right, surface.left - 2)
+                cluster_right = max(cluster_right, effective_right)
         return float(cluster_right - cluster_left)
 
     def _platform(self, scene: Scene, presented_ms: float) -> Surface | None:
@@ -611,7 +647,7 @@ class ReactivePlayer:
                 for surface in scene.platforms
             )
             horiz_ok = (
-                orb.center_x <= scene.player.center_x + advance - width * 0.15
+                orb.center_x <= scene.player.center_x + advance + width * 0.20
                 if needs_late_hit
                 else (
                     orb.left <= scene.player.right + advance + width * 0.15
