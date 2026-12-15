@@ -544,3 +544,41 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(scene.flying)
         self.assertIsNotNone(scene.player)
         self.assertAlmostEqual(scene.player.center_y, 163, delta=10)
+
+    def test_tracks_ship_by_cyan_cockpit_when_yellow_green_background_floods_lime_mask(self) -> None:
+        pixels = np.full((360, 640, 3), (15, 225, 130), dtype=np.uint8)
+        cv2.line(pixels, (0, 11), (639, 11), (245, 245, 245), 1)
+        cv2.line(pixels, (0, 348), (639, 348), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (180, 12), (300, 50), (15, 240, 145), -1)
+        cv2.rectangle(pixels, (216, 218), (254, 233), (0, 0, 0), 2)
+        cv2.rectangle(pixels, (226, 204), (242, 215), (0, 0, 0), 2)
+        cv2.rectangle(pixels, (222, 215), (246, 221), (255, 245, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(scene.flying)
+        self.assertIsNotNone(scene.player)
+        self.assertAlmostEqual(scene.player.center_y, 218, delta=15)
+
+    def test_does_not_classify_blue_gravity_portal_as_jump_orb(self) -> None:
+        pixels = np.full((360, 640, 3), (80, 110, 10), dtype=np.uint8)
+        cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (220, 236), (250, 266), (0, 245, 0), -1)
+        cv2.ellipse(pixels, (123, 191), (22, 25), 0, 0, 360, (255, 225, 0), 4)
+        cv2.ellipse(pixels, (123, 191), (20, 23), 0, 0, 360, (245, 245, 245), 2)
+
+        scene = analyze(pixels)
+
+        self.assertEqual(scene.jump_orbs, ())
+
+    def test_ignores_platform_topped_blackout_step_as_raised_obstacle(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.rectangle(pixels, (138, 339), (273, 355), (245, 245, 245), 2)
+        cv2.rectangle(pixels, (138, 305), (206, 339), (10, 10, 10), -1)
+        cv2.rectangle(pixels, (138, 305), (206, 339), (245, 245, 245), 2)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(any(abs(surface.y - 305) <= 2 for surface in scene.platforms))
+        self.assertTrue(any(abs(surface.y - 339) <= 2 for surface in scene.platforms))
+        self.assertEqual(scene.raised_obstacles, ())

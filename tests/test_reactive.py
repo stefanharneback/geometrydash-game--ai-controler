@@ -743,3 +743,91 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(player.choose_jump(high, 0.0, 0.0))
         self.assertFalse(player.choose_jump(low, 32.0, 0.0))
+
+    def test_walks_off_narrow_pillar_under_hanging_spike_and_steps_down_to_lower_pillar(self) -> None:
+        cube = Box(221, 127, 30, 30)
+        with_lower = Scene(
+            cube,
+            259,
+            (),
+            platforms=(
+                Surface(207, 241, 159),
+                Surface(207, 241, 58),
+                Surface(342, 376, 227),
+            ),
+            cube_width=33.28,
+        )
+        without_lower = Scene(
+            cube,
+            259,
+            (),
+            platforms=(
+                Surface(207, 241, 159),
+                Surface(207, 241, 58),
+            ),
+            cube_width=33.28,
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(with_lower, 0.0, 0.0))
+        self.assertFalse(ReactivePlayer().choose_jump(without_lower, 0.0, 0.0))
+
+    def test_platform_takeoff_allows_downstream_spikes_past_safe_landing_zone(self) -> None:
+        scene = Scene(
+            Box(190, 213, 33, 33),
+            347,
+            (),
+            platforms=(Surface(118, 219, 246), Surface(286, 489, 211)),
+            raised_obstacles=(Box(357, 180, 29, 28), Box(390, 180, 29, 28)),
+            cube_width=33.28,
+        )
+
+        takeoff = ReactivePlayer()._platform_takeoff(scene, 219, 246)
+        self.assertIsNotNone(takeoff)
+        self.assertLessEqual(takeoff, 219)
+
+    def test_prejumps_merged_triple_spike_block_when_landing_after_portal(self) -> None:
+        player = ReactivePlayer()
+        high = Scene(
+            Box(217, 155, 37, 37),
+            258,
+            (Box(290, 192, 156, 63),),
+            platforms=(Surface(378, 445, 223),),
+            cube_width=33.28,
+        )
+        low = Scene(
+            Box(217, 201, 37, 37),
+            258,
+            (Box(264, 192, 156, 63),),
+            platforms=(Surface(352, 419, 223),),
+            cube_width=33.28,
+        )
+
+        self.assertFalse(player.choose_jump(high, 0.0, 0.0))
+        self.assertTrue(player.choose_jump(low, 32.0, 0.0))
+
+    def test_treats_double_floor_spike_before_two_block_pillar_as_triple_spike_window(self) -> None:
+        scene = Scene(
+            Box(190, 242, 33, 33),
+            275,
+            (Box(270, 243, 30, 29), Box(304, 243, 31, 29)),
+            platforms=(Surface(336, 369, 209),),
+            cube_width=33.28,
+        )
+
+        cluster = ReactivePlayer._spike_cluster_width(scene, 47, 33.28)
+        self.assertIsNotNone(cluster)
+        self.assertGreaterEqual(cluster, 33.28 * 2.35)
+        self.assertLessEqual(cluster, 33.28 * 3.55)
+        self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_waits_to_land_on_bottom_edge_platform_before_edge_jumping(self) -> None:
+        scene = Scene(
+            Box(219, 275, 34, 35),
+            None,
+            (),
+            platforms=(Surface(138, 273, 339), Surface(476, 510, 340)),
+            cube_width=33.28,
+            frame_height=360,
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))

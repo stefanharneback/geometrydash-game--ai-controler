@@ -294,6 +294,53 @@ def _has_player_cyan(
     return cv2.countNonZero(cv2.inRange(patch, (82, 160, 180), (100, 255, 255))) >= 6
 
 
+def _find_player_by_cyan(
+    player_hsv: NDArray[np.uint8],
+    width: int,
+    cube_width: float,
+) -> tuple[Box | None, bool]:
+    center = round(width * 0.368)
+    left = max(0, center - round(cube_width * 0.68))
+    right = min(player_hsv.shape[1], center + round(cube_width * 0.68))
+    if right <= left:
+        return None, False
+    col = player_hsv[:, left:right]
+    cyan = cv2.inRange(col, (82, 165, 185), (100, 255, 255))
+    cyan_total = cv2.countNonZero(cyan)
+    if not (12 <= cyan_total <= cube_width**2 * 1.4):
+        return None, False
+    join_gap = max(3, round(cube_width * 0.27))
+    closed = cv2.morphologyEx(
+        cyan, cv2.MORPH_CLOSE, np.ones((join_gap, join_gap), dtype=np.uint8),
+    )
+    _, _, stats, _ = cv2.connectedComponentsWithStats(closed)
+    best = None
+    best_area = 0
+    for cx, cy, cw, ch, area in stats[1:].tolist():
+        if area < 12 or cw > cube_width * 1.35 or ch > cube_width * 1.35:
+            continue
+        y0 = max(0, cy - 8)
+        y1 = min(player_hsv.shape[0], cy + ch + 8)
+        x0 = max(0, left + cx - 10)
+        x1 = min(player_hsv.shape[1], left + cx + cw + 10)
+        outline = player_hsv[y0:y1, x0:x1]
+        if outline.size == 0:
+            continue
+        dark_count = cv2.countNonZero(cv2.inRange(outline, (0, 0, 0), (180, 255, 55)))
+        if dark_count >= 15 and area > best_area:
+            best_area = area
+            best = (cx, cy, cw, ch)
+    if best is None:
+        return None, False
+    cx, cy, cw, ch = best
+    flying = max(cw, ch) >= cube_width * 0.48
+    box_w = round(cube_width * 1.25) if flying else round(cube_width)
+    box_h = round(cube_width * 0.90) if flying else round(cube_width)
+    box_left = max(0, round(left + cx + cw / 2 - box_w / 2))
+    box_top = max(0, round(cy + ch / 2 - box_h / 2))
+    return Box(box_left, box_top, box_w, box_h), flying
+
+
 def _match_player_mask(
     green: NDArray[np.uint8],
     width: int,
@@ -373,6 +420,17 @@ def _find_player(
         lime_player, lime_flying = _match_player_mask(lime, width, cube_width, player_hsv)
         if _prefer_candidate(player, lime_player):
             player, flying = lime_player, lime_flying
+            centered = abs(player.center_x - width * 0.368) <= cube_width * 0.28
+    player_has_cyan = player is not None and _has_player_cyan(
+        player_hsv, player.left, player.top, player.width, player.height,
+    )
+    if (
+        not player_has_cyan
+        and bright_count >= player_hsv.shape[0] * player_hsv.shape[1] * 0.15
+    ):
+        cyan_player, cyan_flying = _find_player_by_cyan(player_hsv, width, cube_width)
+        if cyan_player is not None:
+            player, flying = cyan_player, cyan_flying
             centered = abs(player.center_x - width * 0.368) <= cube_width * 0.28
     if (
         not centered
@@ -629,9 +687,18 @@ def find_raised_obstacles(
                 and top + y + h >= surface.y - cube_width * 0.19
             ):
                 left = surface.left + x
+                box_top = top + y
+                if h <= cube_width * 1.25 and any(
+                    other.y != surface.y
+                    and abs(other.y - box_top) <= 5
+                    and other.left <= left + 6
+                    and other.right >= left + w - 6
+                    for other in platforms
+                ):
+                    continue
                 core = pixels[top + y + h // 2:top + y + h, left:left + w]
                 if (core.max(axis=2) < 100).mean() > 0.20:
-                    obstacles.append(Box(left, top + y, w, h))
+                    obstacles.append(Box(left, box_top, w, h))
     return tuple(obstacles)
 
 
@@ -932,14 +999,27 @@ def find_interactive_objects(
                     pads.append(box)
             elif (
                 not on_surface
-                and cube_width * 0.42 <= w <= cube_width * 1.65
-                and cube_width * 0.42 <= h <= cube_width * 1.65
+                and cube_width * 0.42 <= w <= cube_width * (1.18 if lo[0] >= 80 else 1.65)
+                and cube_width * 0.42 <= h <= cube_width * (1.18 if lo[0] >= 80 else 1.65)
                 and 0.55 <= w / h <= 1.75
                 and area >= w * h * 0.22
                 and _is_real_jump_orb(pixels, hsv, box, area, floor_y, cube_width)
                 and not _orb_has_ahead_hazard(pixels, box, cube_width)
             ):
                 orbs.append(box)
+    if portals and orbs:
+        margin = cube_width * 0.25
+        orbs = [
+            orb
+            for orb in orbs
+            if not any(
+                orb.left <= portal.box.right + margin
+                and orb.right >= portal.box.left - margin
+                and orb.top <= portal.box.bottom + margin
+                and orb.bottom >= portal.box.top - margin
+                for portal in portals
+            )
+        ]
     return (
         tuple(sorted(pads, key=lambda box: box.left)),
         tuple(sorted(trap_pads, key=lambda box: box.left)),
