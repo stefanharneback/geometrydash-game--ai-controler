@@ -870,7 +870,14 @@ class ReactivePlayer:
                 horiz_ok
                 and orb.right >= scene.player.left - width * 0.15
                 and -width * 1.15 <= orb.center_y - scene.player.center_y <= width * 1.45
-                and (not scene.grounded or orb.center_y < scene.player.center_y)
+                # A jump from the ground reaches only orbs ahead. The cube's trail can look like one behind.
+                and (
+                    not scene.grounded
+                    or (
+                        orb.center_y < scene.player.center_y
+                        and orb.center_x >= scene.player.center_x
+                    )
+                )
             ):
                 return True
         return False

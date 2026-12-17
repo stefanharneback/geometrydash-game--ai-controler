@@ -570,6 +570,16 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertTrue(player.choose_jump(falling_cube(33, (272, 195), *later), 33, 16))
         self.assertTrue(player.choose_jump(falling_cube(66, *later), 66, 16))
 
+    def test_ignores_an_orb_shape_in_the_trail_behind_a_grounded_cube(self) -> None:
+        cube, platform = Box(219, 210, 33, 33), Surface(179, 400, 243)
+        ahead, trail = (
+            Scene(cube, None, (), (platform,), 33.28, jump_orbs=(Box(left, 211, 16, 18),))
+            for left in (262, 203)
+        )
+
+        self.assertTrue(ReactivePlayer().choose_jump(ahead, 0, 16))
+        self.assertFalse(ReactivePlayer().choose_jump(trail, 0, 16))
+
     def test_waits_to_leave_the_floor_for_an_orb_above_a_wide_spike_row(self) -> None:
         def approach(
             player: ReactivePlayer, ms: int, orb_x: int, top: int, orb: bool = True, spikes: int = 6,
