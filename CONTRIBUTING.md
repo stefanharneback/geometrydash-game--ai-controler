@@ -80,15 +80,22 @@ The [runbook](docs/RUNBOOK.md#commit-and-push) has the commands.
    `git diff --cached --check`. Confirm that run artifacts and unrelated work
    are outside the staged diff. Use an English imperative subject that names
    the change.
-4. Before a push, check `git status --short --branch` and the configured
-   remote destination. Fetch the target branch and inspect the outgoing
-   commits, for example `git log --oneline origin/main..HEAD`. The repository
-   is public. Confirm that the whole range is free of captured game material,
-   credentials and personal data.
-5. Ask the repository owner to approve the push, unless the task already
-   includes it. Name the commits, branch and remote, and point out older
-   commits in the range. A force push or a rewrite of published commits needs
-   its own approval.
+4. Push `main` to `origin` without asking at suitable points: after a
+   verified change or a group of related commits, and before a handoff. The
+   repository owner gave this standing approval on 17 December 2026. Check
+   `git status --short --branch` and the configured remote destination, fetch
+   the target branch and inspect the outgoing commits, for example
+   `git log --oneline origin/main..HEAD`. Push when all of these hold:
+   - Each outgoing commit passes the unit suite, and the relevant
+     [offline checks](docs/RUNBOOK.md#offline-checks) pass at the head.
+   - [Status](docs/STATUS.md) describes the pushed code with its live
+     results, known failures and missing checks.
+   - The whole range is free of captured game material, credentials and
+     personal data. The repository is public.
+   - The push is a fast-forward.
+5. Ask the repository owner first about a force push, a rewrite of published
+   commits, another remote, a new public branch, tag or release, and code
+   that plays a reference level worse than the published version.
 6. Advance `main` to the tested commits when they are ready to sync. Use
    `git merge --ff-only <branch>` where the histories allow it, then use a
    regular push. If the remote has advanced, reconcile its changes locally

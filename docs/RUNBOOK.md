@@ -132,8 +132,8 @@ revision, verified clears and unresolved cases in [status](STATUS.md).
 ## Commit and push
 
 Finish every change here. The [rules](../CONTRIBUTING.md#commit-and-push)
-describe what belongs in a commit and who approves a push. Run the first
-block once for each purpose, with the paths that belong to it.
+describe what belongs in a commit and when to push without asking. Run the
+first block once for each purpose, with the paths that belong to it.
 
 ```powershell
 git status --short --branch
@@ -158,8 +158,8 @@ git status --short --branch
 git log --oneline --stat origin/main..HEAD
 ```
 
-Push after the owner's approval. Then wait for the tests on GitHub. A new
-run can take a few seconds to appear.
+Push when the range meets the rules. Then wait for the tests on GitHub. A
+new run can take a few seconds to appear.
 
 ```powershell
 git push origin main

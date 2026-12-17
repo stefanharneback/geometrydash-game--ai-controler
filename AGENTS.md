@@ -24,8 +24,8 @@
 - Review each change as described in
   [review before publication](CONTRIBUTING.md#review-before-publication).
 - Finish it with [commit and push](CONTRIBUTING.md#commit-and-push). Commit
-  locally when the relevant checks pass, without waiting for a separate
-  request. Then review the outgoing commits and ask the repository owner to
-  approve the push, unless the task already includes it.
+  locally when the relevant checks pass, and push `main` to `origin` at the
+  suitable points listed there. The repository owner has approved both in
+  advance. Ask first about the listed exceptions.
 - At handoff, refresh [status](docs/STATUS.md) with the tested revision,
   run IDs, outcomes, remaining gaps and one next action.
