@@ -25,6 +25,13 @@ REGRESSIONS = (
     Regression("ship corridor", "steam-landing--o5s7", "back-on-track", 2, 2066, True),
     Regression("grounded cube", "steam-polargeist--h4l1", "polargeist", 2, 349, False),
     Regression("false portal", "steam-polargeist--8o9w", "polargeist", 4, 532, False),
+    Regression("orb below a fast fall", "steam-polargeist--5y5e", "polargeist", 2, 2272, True),
+    Regression("covered orb", "steam-polargeist--8o9w", "polargeist", 1, 855, True),
+    Regression("cube below a decoration", "steam-orb-live--t8n2", "polargeist", 1, 4961, False),
+    Regression("cube on a bright line", "steam-orb-live--t8n2", "polargeist", 5, 4814, False),
+    Regression("trail behind the cube", "steam-orb-live--t8n2", "polargeist", 4, 1648, False),
+    Regression("orb above a spike row", "steam-orb-live--t8n2", "polargeist", 3, 2834, False),
+    Regression("surface below the floor", "steam-orb-live--b5x7", "stereo-madness", 1, 667, False),
 )
 
 
