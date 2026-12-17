@@ -76,6 +76,11 @@ The adapter works at 640 × 360. Use a fresh, reserved external run directory
 for each job and record its revision, local patch if any, command, settings
 and artifact hashes in its manifest. Keep game captures and packages outside Git.
 
+Start the game through Steam before any runner. If another device plays on the
+same account, Steam asks whether to disconnect it. Let the account owner answer.
+The temporary-mod runner below launches the executable directly when no game
+window opens within 35 seconds, which bypasses that question.
+
 ### With an active background mod
 
 Use [Geode 6.1.0 and the Dashbot 1.1.0 mod](../README.md#play-while-another-application-has-focus)
