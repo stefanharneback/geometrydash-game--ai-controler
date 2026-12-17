@@ -1022,11 +1022,21 @@ def find_interactive_objects(
                 and area >= w * h * min_fill
             ):
                 if portal_kind == "gravity_up":
-                    sat = hsv[top : top + h, left : left + w, 1][
-                        mask[top : top + h, left : left + w] > 0
-                    ]
+                    portal_mask = mask[top : top + h, left : left + w] > 0
+                    sat = hsv[top : top + h, left : left + w, 1][portal_mask]
                     if sat.size == 0 or float(np.median(sat)) < 155.0:
                         continue
+                    # A tinted platform edge can form one side of a portal-like contour.
+                    if any(
+                        top + h * 0.25 <= surface.y <= top + h * 0.75
+                        and min(box.right, surface.right) - max(left, surface.left) >= w * 0.8
+                        for surface in platforms
+                    ):
+                        middle = portal_mask[h // 4 : h - h // 4]
+                        side = w // 3
+                        paired_sides = middle[:, :side].any(axis=1) & middle[:, -side:].any(axis=1)
+                        if paired_sides.mean() < 0.30:
+                            continue
                 elif portal_kind == "gravity_down":
                     sat = hsv[top : top + h, left : left + w, 1][
                         mask[top : top + h, left : left + w] > 0

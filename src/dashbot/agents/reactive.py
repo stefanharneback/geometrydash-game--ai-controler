@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import cv2
 
 from dashbot.game import Frame
@@ -127,6 +129,9 @@ class ReactivePlayer:
         return False
 
     def act(self, frame: Frame, scene: Scene, frame_age_ms: float, held: bool) -> bool:
+        if scene.flying and scene.grounded and scene.ceiling_y is None and self._previous_flight is None:
+            # A merged avatar outline can look like a ship while standing on a platform.
+            scene = replace(scene, flying=False)
         portal_target = self._portal_gravity_flip(scene, frame.presented_ms)
         if portal_target is not None and portal_target != self._inverted:
             self._inverted = portal_target
@@ -677,6 +682,15 @@ class ReactivePlayer:
                 open_gaps.append((cursor, bottom_limit))
             reachable = [gap for gap in open_gaps if not is_blocked_across((gap[0] + gap[1]) / 2)]
             if reachable:
+                # Prefer a nearby corridor to diving around a distant obstacle.
+                y = scene.player.center_y
+                nearby = [
+                    (lo + hi) / 2
+                    for lo, hi in reachable
+                    if hi - lo >= width * 0.4 and lo - width * 1.15 <= y <= hi + width * 1.15
+                ]
+                if nearby:
+                    return min(nearby, key=lambda target: abs(target - y))
                 return best_gap_y(reachable)
             last_open_gaps = open_gaps
         if overlapping:
@@ -927,6 +941,8 @@ class ReactivePlayer:
                 # The observed cube falls about 0.42 cube heights over one
                 # cube width of scroll after leaving the trailing edge.
                 landing_x = edge + width * 0.5 + (drop * width / 0.42) ** 0.5
+                # Reserve more clearance when the landing target is a narrow block.
+                overhead_clearance = width * (2.5 if surface.right - surface.left < width * 2 else 1.5)
                 if (
                     surface.left - width * 0.52 < landing_x < surface.right + width * 0.15
                     and not any(
@@ -944,7 +960,7 @@ class ReactivePlayer:
                     and not any(
                         blocker.left < landing_x + width * 0.5
                         and blocker.right > edge + width * 0.25
-                        and height - width * 2.5 <= blocker.y < surface.y - width * 0.5
+                        and height - overhead_clearance <= blocker.y < surface.y - width * 0.5
                         and surface.y - blocker.y <= width * 6.0
                         for blocker in scene.platforms
                     )

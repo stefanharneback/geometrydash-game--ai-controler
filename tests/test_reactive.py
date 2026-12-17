@@ -191,6 +191,15 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertFalse(player.choose_jump(high, 64, 0))
         self.assertFalse(player.choose_jump(lost, 170, 0))
 
+    def test_ignores_a_ship_detection_when_the_cube_is_still_on_a_platform(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        platform = (Surface(183, 318, 226),)
+        grounded = Scene(Box(213, 193, 38, 32), 292, (), platforms=platform, cube_width=33.28, flying=True)
+        player = ReactivePlayer()
+
+        self.assertTrue(grounded.grounded)
+        self.assertFalse(player.act(Frame(pixels, 0), grounded, 16, False))
+
     def test_ship_avoids_mid_height_ceiling_and_floor_obstacles(self) -> None:
         ship = Box(215, 170, 40, 20)
         ceiling_hazard = Scene(
@@ -214,6 +223,19 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertTrue(ReactivePlayer().choose_jump(floor_hazard, 0, 0))
         self.assertTrue(ReactivePlayer().choose_jump(mid_block_high_ship, 0, 0))
         self.assertFalse(ReactivePlayer().choose_jump(mid_block_low_ship, 0, 0))
+
+    def test_ship_aims_between_staggered_obstacles_when_close_to_the_gap(self) -> None:
+        for top in (97, 142):
+            with self.subTest(top=top):
+                scene = Scene(
+                    Box(220, top, 39, 35), 348, (),
+                    flying=True, cube_width=33.28, ceiling_y=11,
+                    flight_obstacles=(Box(238, 14, 68, 65), Box(373, 146, 186, 68)),
+                )
+
+                target = ReactivePlayer._fly_target_y(scene)
+                self.assertGreater(target, 100)
+                self.assertLess(target, 125)
 
     def test_triggers_jump_when_airborne_cube_reaches_a_jump_orb(self) -> None:
         cube = Box(112, 150, 32, 32)
@@ -564,6 +586,30 @@ class ReactivePlayerTests(unittest.TestCase):
         )
 
         self.assertTrue(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
+
+    def test_steps_down_under_a_high_ledge_with_a_spike_on_top(self) -> None:
+        scene = Scene(
+            Box(215, 179, 42, 42),
+            298,
+            (Box(282, 232, 135, 63),),
+            platforms=(Surface(215, 249, 232), Surface(282, 316, 162), Surface(282, 417, 263)),
+            cube_width=33.28,
+            raised_obstacles=(Box(285, 131, 29, 28), Box(386, 232, 29, 28)),
+            floor_hazards=(Surface(250, 281, 298),),
+        )
+
+        self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 16.0))
+
+    def test_jumps_when_the_lower_platform_is_a_narrow_block_with_a_block_above(self) -> None:
+        scene = Scene(
+            Box(221, 111, 30, 30),
+            311,
+            (),
+            platforms=(Surface(161, 262, 144), Surface(296, 330, 76), Surface(296, 330, 177)),
+            cube_width=33.28,
+        )
+
+        self.assertTrue(ReactivePlayer().choose_jump(scene, 0.0, 16.0))
 
     def test_flips_inverted_ship_when_pinned_on_wrong_boundary(self) -> None:
         player = ReactivePlayer()

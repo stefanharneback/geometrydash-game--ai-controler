@@ -308,6 +308,19 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(len(scene.gravity_portals), 1)
         self.assertEqual(scene.gravity_portals[0].kind, "gravity_up")
 
+    def test_rejects_a_one_sided_glow_across_a_platform_as_a_gravity_portal(self) -> None:
+        pixels = np.full((360, 640, 3), (30, 165, 115), dtype=np.uint8)
+        cv2.rectangle(pixels, (298, 122), (334, 157), (15, 15, 15), -1)
+        cv2.rectangle(pixels, (298, 156), (334, 194), (15, 15, 15), -1)
+        cv2.line(pixels, (298, 156), (334, 156), (245, 245, 245), 2)
+        cv2.line(pixels, (333, 116), (333, 193), (0, 230, 255), 3)
+        cv2.line(pixels, (299, 192), (333, 192), (0, 230, 255), 4)
+
+        scene = analyze(pixels)
+
+        self.assertTrue(any(abs(surface.y - 156) <= 2 for surface in scene.platforms))
+        self.assertEqual(scene.gravity_portals, ())
+
     def test_keeps_lower_floating_platform_under_overhead_hanging_block(self) -> None:
         pixels = np.full((360, 640, 3), (160, 0, 160), dtype=np.uint8)
         cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
