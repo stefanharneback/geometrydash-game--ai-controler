@@ -601,6 +601,17 @@ class ReactivePlayerTests(unittest.TestCase):
                 player = ReactivePlayer()
                 self.assertTrue([approach(player, *step, **change) for step in landing][1])
 
+    def test_leaves_the_floor_earlier_for_a_wide_two_block_step(self) -> None:
+        def step(gap: int, height: int) -> Scene:
+            cube = Box(221, 233, 30, 30)
+            block = Box(cube.right + gap, 263 - height, 169, height - 3)
+            surface = Surface(block.left, block.right, block.top)
+            return Scene(cube, 263, (block,), (surface,), 33.28)
+
+        self.assertFalse(ReactivePlayer().choose_jump(step(80, 66), 0, 16))
+        self.assertTrue(ReactivePlayer().choose_jump(step(62, 66), 0, 16))
+        self.assertFalse(ReactivePlayer().choose_jump(step(62, 33), 0, 16))
+
     def test_lands_on_the_floor_before_a_surface_below_it(self) -> None:
         def scene(floor_right: int) -> Scene:
             return Scene(

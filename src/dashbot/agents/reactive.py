@@ -449,6 +449,14 @@ class ReactivePlayer:
                         width * 2.75,
                         max(lead, width * 2.15 + speed * (35 + frame_age + min(40.0, interval * 0.5))),
                     )
+                elif platform is None and scene.floor_y is not None and any(
+                    abs(surface.left - scene.player.right - gap) < width * 0.2
+                    and surface.right - surface.left > width * 1.65
+                    and width * 1.72 <= scene.floor_y - surface.y <= width * 2.15
+                    for surface in scene.platforms
+                ):
+                    # A jump reaches two blocks of height only near its peak.
+                    lead = max(lead, width * (1.6 + 0.0105 * (35 + frame_age)))
                 elif platform is None and scene.floor_y is not None:
                     single_spike = next(
                         (

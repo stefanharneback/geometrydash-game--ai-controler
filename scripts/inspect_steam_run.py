@@ -32,6 +32,7 @@ REGRESSIONS = (
     Regression("trail behind the cube", "steam-orb-live--t8n2", "polargeist", 4, 1648, False),
     Regression("orb above a spike row", "steam-orb-live--t8n2", "polargeist", 3, 2834, False),
     Regression("surface below the floor", "steam-orb-live--b5x7", "stereo-madness", 1, 667, False),
+    Regression("wide two-block step", "steam-orb-live--r4k9", "polargeist", 2, 3566, True),
 )
 
 
