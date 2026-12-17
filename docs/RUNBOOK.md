@@ -38,14 +38,16 @@ run the synthetic suite and report the gap. The case list in the
 Use the variables above. Compare short reports before opening captured images.
 
 ```powershell
-$latest = Join-Path $runs 'steam-polargeist--5y5e'
-$earlier = Join-Path $runs 'steam-step-down--qw6k'
-& $python -B $inspect summary $earlier $latest
-$level = Join-Path $latest 'polargeist'
-& $python -B $inspect trace "$level\trace-attempt-2" --through 2280 --last 7
-& $python -B $inspect trace "$level\trace-attempt-1" --through 821 --last 6
+$latest = Join-Path $runs 'steam-orb-live--w2j6'
+$failed = Join-Path $runs 'steam-orb-live--r4k9'
+& $python -B $inspect summary $failed $latest
+$level = Join-Path $failed 'polargeist'
+& $python -B $inspect trace "$level\trace-attempt-2" --through 3572 --last 8
 (Get-Content "$level\report-attempt-2.json" -Raw | ConvertFrom-Json).jumps | Select-Object -Last 4
 ```
+
+The trace shows a late jump onto a two-block step. The current controller
+presses at least five frames before the recorded key goes down.
 
 `Key` is the recorded state **before** the frame. `Decision` is the current
 controller's requested state. One means hold and zero means release.
@@ -109,31 +111,46 @@ game, stages the mod, records focus samples and saves recent frames on failure.
 Its cleanup restores the ordinary Steam installation. These dependencies live
 in external run storage and are needed to repeat that procedure.
 
-- Use `$latest\run_live_calib.py` and `dashbot.background-input.geode` from
-  `steam-polargeist--5y5e`. Verify their hashes against its manifest.
+- Use `run_live_calib.py`, `start_detached.ps1`, `recover.py` and
+  `dashbot.background-input.geode` from `steam-orb-live--w2j6`. Verify their
+  hashes against its manifest.
 - The probe directory is `C:\tmp\repos\_runs\geometrydash-game--ai-controler\steam-host-geode-background-20261211T095935Z`.
   Its sibling `steam-host-targeted-keys-20261209T110358Z` supplies the
   helper modules and verified Geode archives.
 - Reserve a **new** run and a matching empty rollback directory on the
-  game's volume. Copy the verified runner and mod into the new run.
+  game's volume. Copy the four verified files into the new run.
   Write a fresh `manifest.json` with `run_id`, `source_revision`, `status`
   set to `prepared`, `started_utc` set to `null` and a `configuration` based
   on the latest manifest. Set `rollback_dir`, `python`, levels and budget for
   this job. `complete_all_attempts` lists levels that continue after a clear.
   Record the current patch when testing a modified checkout.
 
-Pass the four explicit paths after preparing `$runDir` and `$rollback`.
-The runner's zero-argument mode expects a separate `active_run.json`.
+Start the runner outside the agent session after preparing `$runDir` and
+`$rollback`. It then finishes and cleans up even if the session ends.
 
 ```powershell
 $probe = 'C:\tmp\repos\_runs\geometrydash-game--ai-controler\steam-host-geode-background-20261211T095935Z'
-& $python -B "$runDir\run_live_calib.py" $runDir (Get-Location).Path $probe $rollback
+& "$runDir\start_detached.ps1" -RunDir $runDir -Repo (Get-Location).Path -Probe $probe -Rollback $rollback
+```
+
+Wait until `console.log` in the run shows `levels_tested`. Then read the results.
+
+```powershell
 & $python -B $inspect summary $runDir
 ```
 
 Inspect `live.json` for errors, focus counts and `stage_removed`. Confirm
-cleanup in `steam-restored.json` before another run. Record the run ID,
-revision, verified clears and unresolved cases in [status](STATUS.md).
+cleanup in `steam-restored.json` before another run. The runner leaves the
+ordinary game open. Close it, and stop the load sampler in `processes.json`.
+Record the run ID, revision, verified clears and unresolved cases in
+[status](STATUS.md).
+
+A `steam-staged.json` in the rollback directory after the runner has stopped
+means that the temporary mod is still installed. Remove it before anything else.
+
+```powershell
+& $python -B "$runDir\recover.py" (Get-Location).Path $probe $runDir $rollback
+```
 
 ## Commit and push
 
