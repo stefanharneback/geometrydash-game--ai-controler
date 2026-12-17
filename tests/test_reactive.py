@@ -601,6 +601,18 @@ class ReactivePlayerTests(unittest.TestCase):
                 player = ReactivePlayer()
                 self.assertTrue([approach(player, *step, **change) for step in landing][1])
 
+    def test_lands_on_the_floor_before_a_surface_below_it(self) -> None:
+        def scene(floor_right: int) -> Scene:
+            return Scene(
+                Box(218, 173, 36, 36), 225, (), (Surface(246, 391, 257),), 33.28,
+                raised_obstacles=(Box(246, 225, 99, 29),), floor_span=Surface(42, floor_right, 225),
+            )
+
+        self.assertIsNone(scene(345).landing_platform)
+        self.assertFalse(ReactivePlayer().choose_jump(scene(345), 0, 16))
+        # Past the end of the upper surface, the lower one is the landing.
+        self.assertEqual(scene(200).landing_platform.y, 257)
+
     def test_lands_before_using_an_orb_beyond_a_platform_edge(self) -> None:
         platform = Surface(100, 500, 160)
         blocked, falling = ReactivePlayer(), ReactivePlayer()

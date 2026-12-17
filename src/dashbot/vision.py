@@ -88,12 +88,21 @@ class Scene:
     def landing_platform(self) -> Surface | None:
         if self.player is None:
             return None
+        floor = self.floor_span
+        floor_below = (
+            floor is not None
+            and floor.left < self.player.right
+            and floor.right > self.player.left
+            and self.feet_y <= floor.y
+        )
         return min(
             (
                 surface for surface in self.platforms
                 if self.player.center_x < surface.right
                 and self.player.right > surface.left
                 and 0 <= surface.y - self.feet_y < self.player.width * 1.4
+                # A wide platform can pass for the floor while the real floor shows below it.
+                and not (floor_below and surface.y > floor.y)
             ),
             key=lambda surface: surface.y,
             default=None,
