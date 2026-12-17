@@ -14,6 +14,17 @@ def scene_with_gap(gap: int, *, airborne: bool = False) -> Scene:
     return Scene(player, 268, (obstacle,))
 
 
+def falling_cube(elapsed_ms: float, *orbs: tuple[int, int], platforms: tuple[Surface, ...] = ()) -> Scene:
+    """Drop a cube at 0.4 px/ms from center (235, 116) while orbs given by center scroll past."""
+    width = 33.28
+    top = 100 + 0.4 * elapsed_ms + width * 0.84 * 0.0105**2 * elapsed_ms**2 / 2
+    shift = width * 0.0105 * elapsed_ms
+    return Scene(
+        Box(219, round(top), 33, 33), None, (), platforms, width,
+        jump_orbs=tuple(Box(round(x - shift) - 8, y - 8, 16, 16) for x, y in orbs),
+    )
+
+
 class ReactivePlayerTests(unittest.TestCase):
     def test_jumps_at_near_obstacle_and_releases_in_the_air(self) -> None:
         player = ReactivePlayer()
@@ -529,6 +540,45 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(ReactivePlayer().choose_jump(early, 0.0, 16.0))
         self.assertTrue(ReactivePlayer().choose_jump(centered, 0.0, 16.0))
+
+    def test_presses_in_time_for_an_orb_below_a_fast_fall(self) -> None:
+        # The cube touches the orb after 85 ms and has passed it after 131 ms.
+        player = ReactivePlayer()
+        pressed_ms = next(
+            ms for ms in range(0, 160, 16)
+            if player.choose_jump(falling_cube(ms, (248, 195)), ms, 47)
+        )
+        self.assertLessEqual(pressed_ms + 35 + 47, 131)
+
+        distant = ReactivePlayer()
+        for ms in (0, 16, 32):
+            self.assertFalse(distant.choose_jump(falling_cube(ms, (248, 300)), ms, 47))
+
+    def test_releases_a_spent_press_before_pressing_for_an_orb(self) -> None:
+        player = ReactivePlayer()
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        decisions = [
+            player.act(Frame(pixels, ms), falling_cube(ms, (248, 195)), 16, held)
+            for ms, held in ((0, True), (16, True), (33, False), (50, True))
+        ]
+        self.assertEqual(decisions, [False, False, True, True])
+
+    def test_keeps_an_orb_covered_by_the_cube_while_later_orbs_are_visible(self) -> None:
+        player = ReactivePlayer()
+        later = ((390, 160), (525, 195))
+        self.assertFalse(player.choose_jump(falling_cube(0, (272, 195), *later), 0, 16))
+        self.assertTrue(player.choose_jump(falling_cube(33, (272, 195), *later), 33, 16))
+        self.assertTrue(player.choose_jump(falling_cube(66, *later), 66, 16))
+
+    def test_lands_before_using_an_orb_beyond_a_platform_edge(self) -> None:
+        platform = Surface(100, 500, 160)
+        blocked, falling = ReactivePlayer(), ReactivePlayer()
+        times = (0, 16, 32, 48)
+        self.assertFalse(any(
+            blocked.choose_jump(falling_cube(ms, (295, 140), platforms=(platform,)), ms, 16)
+            for ms in times
+        ))
+        self.assertTrue(any(falling.choose_jump(falling_cube(ms, (295, 140)), ms, 16) for ms in times))
 
     def test_walks_off_raised_platform_toward_lower_parabolic_orb(self) -> None:
         cube = Box(221, 148, 30, 30)

@@ -6,6 +6,10 @@ from dashbot.game import Frame
 from dashbot.vision import Box, Portal, Scene, Surface, analyze
 
 
+# Cube widths per square millisecond at normal speed.
+FALL_ACCELERATION = 0.84 * 0.0105**2
+
+
 class ReactivePlayer:
     def __init__(self) -> None:
         self._previous_gap: tuple[int, float] | None = None
@@ -21,6 +25,9 @@ class ReactivePlayer:
         self._recent_orb: tuple[Box, float] | None = None
         self._approaching_portal: tuple[Portal, float] | None = None
         self._flight_history: list[tuple[float, float]] = []
+        self._orb_offsets: list[tuple[float, tuple[tuple[float, float], ...]]] = []
+        self._orb_press = False
+        self._held = False
 
     def _reset_motion_state(self) -> None:
         self._previous_gap = None
@@ -33,6 +40,8 @@ class ReactivePlayer:
         self._recent_orb = None
         self._approaching_portal = None
         self._flight_history.clear()
+        self._orb_offsets.clear()
+        self._orb_press = False
 
     def _portal_gravity_flip(self, scene: Scene, presented_ms: float) -> bool | None:
         if scene.player is None:
@@ -129,6 +138,7 @@ class ReactivePlayer:
         return False
 
     def act(self, frame: Frame, scene: Scene, frame_age_ms: float, held: bool) -> bool:
+        self._held = held
         if scene.flying and scene.grounded and scene.ceiling_y is None and self._previous_flight is None:
             # A merged avatar outline can look like a ship while standing on a platform.
             scene = replace(scene, flying=False)
@@ -199,6 +209,8 @@ class ReactivePlayer:
             self._previous_support = None
             self._recent_pad = None
             self._recent_orb = None
+            self._orb_offsets.clear()
+            self._orb_press = False
             self._flight_held = self._fly(scene, presented_ms, frame_age_ms)
             return self._flight_held
         if (
@@ -210,9 +222,10 @@ class ReactivePlayer:
         self._previous_flight = None
         self._flight_history.clear()
         orbs = self._effective_jump_orbs(scene, presented_ms)
-        if self._should_hit_orb(scene, frame_age_ms, orbs):
+        orb_action = self._orb_action(scene, presented_ms, frame_age_ms, orbs)
+        if orb_action is not None:
             self._previous_gap = None
-            return True
+            return orb_action
         pads = self._effective_jump_pads(scene, presented_ms)
         if not scene.grounded and scene.player is not None and pads:
             width = scene.cube_width or scene.player.width
@@ -705,23 +718,112 @@ class ReactivePlayer:
         if scene.player is None:
             return scene.jump_orbs
         width = scene.cube_width or scene.player.width
-        upcoming = [
-            orb for orb in scene.jump_orbs if orb.right >= scene.player.left - width * 0.15
-        ]
-        if upcoming:
-            nearest = min(upcoming, key=lambda orb: orb.left)
-            self._recent_orb = (nearest, presented_ms)
-            return scene.jump_orbs
+        nearest = min(
+            (orb for orb in scene.jump_orbs if orb.right >= scene.player.left - width * 0.15),
+            key=lambda orb: orb.left,
+            default=None,
+        )
         if self._recent_orb is not None:
             orb, orb_ms = self._recent_orb
             dt = presented_ms - orb_ms
             if 0 < dt <= 130:
-                shift = round(width * 0.0105 * dt)
-                projected = Box(orb.left - shift, orb.top, orb.width, orb.height)
-                if projected.right >= scene.player.left - width * 0.15:
+                projected = Box(orb.left - round(width * 0.0105 * dt), orb.top, orb.width, orb.height)
+                if (
+                    projected.right >= scene.player.left - width * 0.15
+                    and (nearest is None or nearest.left > projected.left + width * 0.6)
+                ):
+                    # The cube can cover the next orb while later orbs stay visible.
                     return (*scene.jump_orbs, projected)
-            self._recent_orb = None
+        self._recent_orb = None if nearest is None else (nearest, presented_ms)
         return scene.jump_orbs
+
+    def _orb_action(
+        self, scene: Scene, presented_ms: float, frame_age_ms: float, orbs: tuple[Box, ...],
+    ) -> bool | None:
+        """Press for an orb, release to allow a new press, or leave the key to other rules."""
+        if scene.player is None or scene.grounded:
+            self._orb_offsets.clear()
+            self._orb_press = False
+            return True if self._should_hit_orb(scene, frame_age_ms, orbs) else None
+        width = scene.cube_width or scene.player.width
+        offsets = tuple(
+            (orb.center_x - scene.player.center_x, orb.center_y - scene.player.center_y)
+            for orb in orbs
+        )
+        self._orb_offsets = [
+            sample for sample in self._orb_offsets if 0 < presented_ms - sample[0] <= 110
+        ]
+        interval = presented_ms - self._orb_offsets[-1][0] if self._orb_offsets else 0.0
+        fall_speed = self._fall_speed(width, presented_ms, offsets)
+        self._orb_offsets.append((presented_ms, offsets))
+        if fall_speed is None:
+            hit = self._should_hit_orb(scene, frame_age_ms, orbs)
+        else:
+            delay = 35.0 + min(60.0, max(0.0, frame_age_ms))
+            hit = any(
+                self._orb_press_due(scene, orb, fall_speed, delay, interval, self._orb_press)
+                for orb in offsets
+            )
+        if not hit:
+            self._orb_press = False
+            return None
+        if self._held and not self._orb_press:
+            # The press that started this jump is spent. The orb needs a new one.
+            return False
+        self._orb_press = True
+        return True
+
+    def _fall_speed(
+        self, width: float, presented_ms: float, offsets: tuple[tuple[float, float], ...],
+    ) -> float | None:
+        """Measure the fall against the fixed orbs, so camera movement cancels out."""
+        for past_ms, past_offsets in sorted(
+            self._orb_offsets, key=lambda sample: abs(presented_ms - sample[0] - 40),
+        ):
+            elapsed = presented_ms - past_ms
+            matches = [
+                (abs(past_x - x - width * 0.0105 * elapsed), past_y - y)
+                for x, y in offsets
+                for past_x, past_y in past_offsets
+            ]
+            error, fall = min(matches, default=(width, 0.0))
+            if elapsed >= 12 and error <= width * 0.45:
+                return fall / elapsed + width * FALL_ACCELERATION * elapsed / 2
+        return None
+
+    @staticmethod
+    def _orb_press_due(
+        scene: Scene,
+        orb: tuple[float, float],
+        fall_speed: float,
+        delay: float,
+        interval: float,
+        pressing: bool,
+    ) -> bool:
+        """Check whether this is the right observation to press for a predicted orb contact."""
+        width = scene.cube_width or scene.player.width
+        x, y = orb
+        contact: list[int] = []
+        for elapsed in range(0, 360, 6):
+            shift = width * 0.0105 * elapsed
+            fall = fall_speed * elapsed + width * FALL_ACCELERATION * elapsed**2 / 2
+            if abs(x - shift) <= width and abs(y - fall) <= width:
+                contact.append(elapsed)
+            elif contact:
+                break
+            elif any(
+                surface.left - shift < scene.player.center_x + width / 2
+                and surface.right - shift > scene.player.center_x - width / 2
+                and scene.feet_y <= surface.y + width * 0.2 <= scene.feet_y + fall + width * 0.2
+                for surface in scene.platforms
+            ) or (scene.floor_y is not None and scene.feet_y + fall >= scene.floor_y):
+                return False
+        if not contact or contact[-1] + 20 < delay:
+            return False
+        # The game keeps a press from the air until the cube touches the orb, so press one
+        # observation early. A started press tolerates small changes in the prediction.
+        next_chance = delay + max(16.0, min(100.0, interval))
+        return contact[0] <= next_chance + (75.0 if pressing else 25.0)
 
     @staticmethod
     def _should_hit_orb(
