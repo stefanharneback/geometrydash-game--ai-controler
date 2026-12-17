@@ -341,6 +341,15 @@ def _find_player_by_cyan(
     return Box(box_left, box_top, box_w, box_h), flying
 
 
+def _has_lime_on_every_side(player_hsv: NDArray[np.uint8], box: Box) -> bool:
+    """Tell a whole avatar from the pieces that remain around its core after a crash."""
+    patch = player_hsv[box.top : box.bottom, box.left : box.right]
+    lime = cv2.inRange(patch, (35, 160, 175), (54, 255, 255)) > 0
+    y, x = box.height // 2, box.width // 2
+    corners = (lime[:y, :x], lime[:y, x:], lime[y:, :x], lime[y:, x:])
+    return all(corner.size > 0 and corner.mean() >= 0.2 for corner in corners)
+
+
 def _match_player_mask(
     green: NDArray[np.uint8],
     width: int,
@@ -440,6 +449,19 @@ def _find_player(
         dim_player, dim_flying = _match_player_mask(dim, width, cube_width, player_hsv)
         if _prefer_candidate(player, dim_player):
             player, flying = dim_player, dim_flying
+    if not strict_center and (
+        player is None
+        or (
+            abs(player.center_x - width * 0.368) > cube_width * 0.28
+            and not _has_player_cyan(
+                player_hsv, player.left, player.top, player.width, player.height,
+            )
+        )
+    ):
+        # A decoration or background line in the avatar's own color can join its outline.
+        core_player, core_flying = _find_player_by_cyan(player_hsv, width, cube_width)
+        if core_player is not None and _has_lime_on_every_side(player_hsv, core_player):
+            player, flying = core_player, core_flying
     if strict_center and (
         player is None or abs(player.center_x - width * 0.368) > cube_width * 0.28
     ):

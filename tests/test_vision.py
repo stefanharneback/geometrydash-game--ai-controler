@@ -294,6 +294,38 @@ class VisionTests(unittest.TestCase):
         self.assertTrue(scene.grounded)
         self.assertAlmostEqual(scene.player.center_x, 235, delta=2)
 
+    def test_tracks_a_cube_that_merges_with_a_decoration_and_a_background_line(self) -> None:
+        pixels = np.full((360, 640, 3), (40, 190, 0), dtype=np.uint8)
+        cv2.rectangle(pixels, (0, 176), (639, 184), (45, 240, 0), -1)
+        cv2.circle(pixels, (236, 149), 8, (0, 255, 128), -1)
+        # This shape passes for a cube when the view is mirrored.
+        cv2.rectangle(pixels, (386, 223), (422, 255), (45, 240, 0), -1)
+        cv2.line(pixels, (0, 258), (639, 258), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (219, 158), (251, 190), (0, 255, 128), -1)
+        cv2.rectangle(pixels, (228, 167), (242, 181), (0, 0, 0), 2)
+        cv2.rectangle(pixels, (232, 171), (238, 177), (255, 255, 0), -1)
+
+        scene = analyze(pixels)
+
+        self.assertFalse(scene.mirrored)
+        self.assertFalse(scene.flying)
+        self.assertAlmostEqual(scene.player.center_x, 235.5, delta=2)
+        self.assertAlmostEqual(scene.player.center_y, 174.5, delta=2)
+
+        # A lime bush far from the player's column has no core.
+        bush = pixels.copy()
+        cv2.rectangle(bush, (40, 226), (80, 256), (0, 255, 128), -1)
+        self.assertAlmostEqual(analyze(bush).player.center_x, 235.5, delta=2)
+
+        # After a crash, a piece with the core keeps lime on one side only.
+        cv2.rectangle(pixels, (219, 158), (251, 190), (40, 190, 0), -1)
+        cv2.rectangle(pixels, (219, 158), (229, 190), (0, 255, 128), -1)
+        cv2.rectangle(pixels, (228, 167), (242, 181), (0, 0, 0), 2)
+        cv2.rectangle(pixels, (232, 171), (238, 177), (255, 255, 0), -1)
+        cv2.rectangle(pixels, (386, 223), (422, 255), (40, 190, 0), -1)
+
+        self.assertIsNone(analyze(pixels).player)
+
     def test_detects_glowing_low_saturation_pad_and_hollow_gravity_portal(self) -> None:
         pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
         cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)
