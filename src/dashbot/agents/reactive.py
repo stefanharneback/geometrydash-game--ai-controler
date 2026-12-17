@@ -411,6 +411,12 @@ class ReactivePlayer:
                         max(scene.player.width * 1.25, scene.player.width + speed * dispatch_ms),
                     )
         self._previous_gap = (gap, presented_ms)
+        if platform is None:
+            takeoff = self._floor_orb_takeoff(scene, orbs)
+            if takeoff is not None:
+                advance = (scene.cube_width or scene.player.width) * 0.0105 * (40 + frame_age)
+                if scene.player.center_x + advance < takeoff:
+                    return False
         is_triple_spike = False
         if scene.grounded or landing_on_floor:
             width = scene.cube_width or scene.player.width
@@ -472,10 +478,9 @@ class ReactivePlayer:
         return gap <= lead
 
     @staticmethod
-    def _spike_cluster_width(scene: Scene, gap: int, width: float) -> float | None:
-        if scene.player is None:
-            return None
-        short_spikes = [
+    def _short_spikes(scene: Scene, width: float) -> list[Box]:
+        """List spikes of at most one block and leave out blocks, which have a platform on top."""
+        return [
             spike
             for spike in (*scene.obstacles, *scene.raised_obstacles)
             if spike.height < width * 1.15
@@ -492,6 +497,12 @@ class ReactivePlayer:
                 for surface in scene.platforms
             )
         ]
+
+    @staticmethod
+    def _spike_cluster_width(scene: Scene, gap: int, width: float) -> float | None:
+        if scene.player is None:
+            return None
+        short_spikes = ReactivePlayer._short_spikes(scene, width)
         matching = [
             spike
             for spike in short_spikes
@@ -1016,6 +1027,34 @@ class ReactivePlayer:
         rise = min(2.0, ((height - width * 0.5) - (target.center_y - width * 0.45)) / width)
         travel = self._jump_travel(width, rise)
         return min(float(edge), max(edge - width * 1.4, target.center_x - travel))
+
+    def _floor_orb_takeoff(self, scene: Scene, orbs: tuple[Box, ...]) -> float | None:
+        """Find where to leave the floor for an orb above a hazard row too wide for one jump."""
+        first = scene.next_obstacle
+        if first is None or scene.floor_y is None:
+            return None
+        width = scene.cube_width or scene.player.width
+        row = [
+            spike
+            for spike in self._short_spikes(scene, width)
+            if spike.left >= first.left and abs(spike.bottom - first.bottom) < width * 0.25
+        ]
+        if first not in row:
+            return None
+        end = first.right
+        for spike in sorted(row, key=lambda spike: spike.left):
+            if spike.left <= end + width * 0.5:
+                end = max(end, spike.right)
+        target = min(
+            (orb for orb in orbs if first.left + width < orb.center_x < end),
+            key=lambda orb: orb.left,
+            default=None,
+        )
+        if target is None or end - first.left <= width * 3.55:
+            return None
+        # An early jump falls onto the orb from far below its peak and loses height for the landing.
+        rise = min(2.0, (scene.floor_y - target.center_y) / width - 0.05)
+        return min(first.left - width * 0.9, target.center_x - self._jump_travel(width, rise))
 
     @staticmethod
     def _can_drop_to_orb(scene: Scene, edge: int, height: int) -> bool:

@@ -570,6 +570,27 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertTrue(player.choose_jump(falling_cube(33, (272, 195), *later), 33, 16))
         self.assertTrue(player.choose_jump(falling_cube(66, *later), 66, 16))
 
+    def test_waits_to_leave_the_floor_for_an_orb_above_a_wide_spike_row(self) -> None:
+        def approach(
+            player: ReactivePlayer, ms: int, orb_x: int, top: int, orb: bool = True, spikes: int = 6,
+        ) -> bool:
+            size = 33 if top == 232 else 41
+            row = tuple(Box(orb_x - 78 + 34 * i, 253, 21, 9) for i in range(spikes))
+            orbs = (Box(orb_x - 8, 208, 16, 16),) if orb else ()
+            cube = Box(235 - size // 2, top, size, size)
+            return player.choose_jump(Scene(cube, 265, row, (), 33.28, jump_orbs=orbs), ms, 16)
+
+        landing = ((0, 416, 177), (17, 410, 184), (34, 404, 191), (85, 386, 232))
+        player = ReactivePlayer()
+        self.assertEqual([approach(player, *step) for step in landing], [False] * 4)
+        self.assertTrue(approach(player, 119, 374, 232))
+
+        # Without an orb, or before a row that one jump clears, the usual distance applies.
+        for change in ({"orb": False}, {"spikes": 3}):
+            with self.subTest(change):
+                player = ReactivePlayer()
+                self.assertTrue([approach(player, *step, **change) for step in landing][1])
+
     def test_lands_before_using_an_orb_beyond_a_platform_edge(self) -> None:
         platform = Surface(100, 500, 160)
         blocked, falling = ReactivePlayer(), ReactivePlayer()
