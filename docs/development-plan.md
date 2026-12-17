@@ -224,6 +224,11 @@ actually played and describe those runs only.
 | `steam-flight--8oif` | Back on Track 2/2, Stereo Madness 1/1 | Preferred a reachable nearby corridor when flying between staggered blocks. |
 | `steam-polargeist--5y5e` | Polargeist 0/2, Back on Track 1/1, Stereo Madness 1/1 | Rejected a spurious gravity portal and a false ship detection. Both Polargeist attempts passed the 15 s section. |
 
-The last row corresponds to controller commit `bee8e97`. See the
+| `steam-orb-live--t8n2` | Polargeist 0/5, Back on Track 1/1, Stereo Madness 1/1 | Pressed for orbs in time and captured every game frame. Three attempts passed 83 s. |
+| `steam-orb-live--b5x7` | Polargeist 4/5, Back on Track 1/1, Stereo Madness 1/2 | Tracked a cube that blends into its surroundings and timed the takeoff to orbs. |
+| `steam-orb-live--r4k9` | Polargeist 1/3, interrupted | Fixed a landing below the floor. Two attempts jumped too late onto a two-block step. |
+| `steam-orb-live--w2j6` | Polargeist 5/5, Back on Track 1/1, Stereo Madness 1/1 | Left the floor earlier for wide two-block steps. |
+
+The last row corresponds to controller commit `954e231`. See the
 [latest results](STATUS.md#latest-verified-steam-run) for evidence locations,
 latency and the remaining work.

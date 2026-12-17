@@ -6,37 +6,41 @@ Start with the [offline checks](RUNBOOK.md#offline-checks) from the repository r
 
 ## Next task
 
-Make the jump onto the two-block step at 66 seconds in Polargeist safe. The
-cube leaves the floor so close to the step that a late frame makes it hit the
-edge. That ended two of three attempts in `steam-orb-live--r4k9`. All
-versions share the weakness, and 12 of 14 recorded attempts passed. Give wide
-two-block steps an earlier takeoff and check a one-block step for the same
-decision as before. Then play five Polargeist attempts, Back on Track and
-Stereo Madness with the [live steps](RUNBOOK.md#live-steam-checks).
+Continue with Dry Out, the next level without a clear. Its last attempts come
+from an older controller and all ended at 37.8 seconds. Play three attempts
+with the current code and the [live steps](RUNBOOK.md#live-steam-checks).
+Then reproduce the first repeated failure from the saved frames. Replay
+Polargeist, Back on Track and Stereo Madness after a controller change.
 
 ## Latest verified Steam run
 
-Three runs on 17 December used the same configuration. Each row lists every
-attempt. The [runbook](RUNBOOK.md#inspect-polargeist) explains how to read them.
+`steam-orb-live--w2j6` played commit `954e231` on 17 December. **Every attempt
+cleared its level.**
 
-| Run and code | Polargeist | Back on Track | Stereo Madness |
+| Level | Clears | Durations | Frame to input p95 in ms (presses) |
+| --- | ---: | --- | --- |
+| Polargeist | 5/5 | 93.0, 93.0, 92.9, 93.1 and 92.9 s | 48–52 (190–207) |
+| Back on Track | 1/1 | 84.6 s | 51 (164) |
+| Stereo Madness | 1/1 | 88.8 s | 50 (161) |
+
+- All seven final images show **Level Complete!**.
+- Dashbot ran at 55–57 observations per second while other software kept the
+  processor at 100% load. The oldest image behind a key press was 64 ms old.
+- The game held focus in 0 of 13,224 samples. The runner removed its temporary
+  Geode installation after play.
+
+Three earlier runs that evening led to the fixes below.
+
+| Run | Polargeist | Back on Track | Stereo Madness |
 | --- | --- | --- | --- |
-| `steam-orb-live--t8n2`: orb timing and capture only | 0/5, restarts at 85.5, 85.5, 50.3, 29.9 and 83.2 s | 1/1, 84.4 s | 1/1, 88.9 s |
-| `steam-orb-live--b5x7`: also cube tracking, orb takeoff and trail | 4/5, clears at 92.9 s | 1/1, 84.4 s | 1/2, restart at 12.7 s, clear at 88.8 s |
-| `steam-orb-live--r4k9`: commit `6c06f94` | 1/3, restarts at 67.6 and 67.6 s, clear at 93.0 s | Not played | Not played |
+| `steam-orb-live--t8n2` | 0/5, restarts at 85.5, 85.5, 50.3, 29.9 and 83.2 s | 1/1 | 1/1 |
+| `steam-orb-live--b5x7` | 4/5, attempt 4 was cut off at 89.0 s while the cube was alive | 1/1 | 1/2, restart at 12.7 s |
+| `steam-orb-live--r4k9` | 1/3, restarts at 67.6 and 67.6 s, interrupted | Not played | Not played |
 
-- All nine clears show **Level Complete!** in the final image.
-- Polargeist attempt 4 in `b5x7` did not crash. A bush was read as a restarted
-  cube and ended the attempt at 89.0 s. Commit `368e39d` fixes this.
-- `r4k9` was interrupted after three attempts because the session that owned
-  the runner ended. The temporary Geode files were removed afterwards. The
-  reference levels still need a run with the committed code.
-- Dashbot ran at 58–60 observations per second in the first two runs and at
-  54–57 in `r4k9`, while other software kept the processor at 83–100% load.
-  Earlier Polargeist runs had 26–46. The oldest image behind a key press was
-  62 ms old, compared with 63–188 ms before.
-- The 95th percentile from capture callback to input acknowledgement was
-  32–53 ms. The game never held focus in 24,162 samples from the first two runs.
+**Remaining risk.** The reference levels have one attempt each with the final
+code. Stereo Madness failed once in its last four Steam attempts, before
+`422a85b`. The browser check in `web-orb-timing--w7d3` cleared 2 of 4 attempts
+and predates the later fixes.
 
 ## What changed
 
@@ -48,17 +52,18 @@ attempt. The [runbook](RUNBOOK.md#inspect-polargeist) explains how to read them.
 | `9416f6a` | Leaving the floor too early for an orb above a wide spike row | `t8n2` attempt 3 |
 | `4f531fa` | The trail behind the cube read as an orb | `t8n2` attempt 4 |
 | `422a85b` | Landing on a surface below the floor | `b5x7` Stereo Madness attempt 1 |
+| `954e231` | Leaving the floor too close to a wide two-block step | `r4k9` attempts 1 and 2 |
 
 Each fix has synthetic tests, and most have an archived frame in the
-[offline checks](RUNBOOK.md#offline-checks). Across 199 archived traces, the
-four fixes after `6f1eb44` changed decisions during play only at the faults
-above and at three takeoffs to orbs, two of them in Dry Out. The earlier
-simulations and comparison scripts are in `steam-capture--q3v8`.
+[offline checks](RUNBOOK.md#offline-checks). Across the archived traces, the
+fixes after `6f1eb44` changed decisions during play only at the faults above
+and at three takeoffs to orbs, two of them in Dry Out. The simulations and
+comparison scripts are in `steam-capture--q3v8` and `steam-orb-live--w2j6`.
 
-**Local verification.** Commit `6c06f94` passes 174 unit tests on Python
-3.11.9, `pip check` and all 12 archived decisions. The six optional learning
-tests were skipped because PyTorch is absent. See the
-[learning setup](../README.md#train-the-learning-player).
+**Local verification.** Commit `954e231` passes 175 unit tests on Python
+3.11.9, `pip check` and all 13 archived decisions. The six optional learning
+tests were skipped locally because PyTorch is absent. They pass in the GitHub
+workflow. See the [learning setup](../README.md#train-the-learning-player).
 
 **Earlier evidence.** Polargeist cleared once in two attempts in
 `steam-step-down--qw6k` with an earlier controller. Back on Track cleared
