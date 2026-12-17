@@ -1,13 +1,15 @@
 import asyncio
 import ctypes
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from ctypes import wintypes
 from pathlib import PureWindowsPath
-from time import monotonic
+from time import monotonic, perf_counter
 
 import cv2
+import numpy as np
+from numpy.typing import NDArray
 
 from dashbot.game import VIEWPORT, Frame, ObservationUnavailable
 
@@ -16,6 +18,8 @@ RESTART = ord("R")
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+NORMAL_PRIORITY_CLASS = 0x0020
+ABOVE_NORMAL_PRIORITY_CLASS = 0x8000
 DWMWA_EXTENDED_FRAME_BOUNDS = 9
 GEODE_WINDOW_CLASS = "Dashbot.GeometryDash.Input.1"
 GEODE_MESSAGE = 0x8000 + 0x41
@@ -92,6 +96,9 @@ class WindowsDesktop:
                 [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)],
             ),
             (self.kernel, "CloseHandle", wintypes.BOOL, [wintypes.HANDLE]),
+            (self.kernel, "GetCurrentProcess", wintypes.HANDLE, []),
+            (self.kernel, "GetPriorityClass", wintypes.DWORD, [wintypes.HANDLE]),
+            (self.kernel, "SetPriorityClass", wintypes.BOOL, [wintypes.HANDLE, wintypes.DWORD]),
             (
                 self.dwm, "DwmGetWindowAttribute", wintypes.LONG,
                 [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD],
@@ -170,12 +177,43 @@ class WindowsDesktop:
         left, top = origin.x - frame.left, origin.y - frame.top
         return left, top, left + width, top + height
 
+    @contextmanager
+    def prioritized(self) -> Iterator[None]:
+        """Keep other busy programs from delaying decisions. Leave a chosen priority as it is."""
+        process = self.kernel.GetCurrentProcess()
+        raised = (
+            self.kernel.GetPriorityClass(process) == NORMAL_PRIORITY_CLASS
+            and self.kernel.SetPriorityClass(process, ABOVE_NORMAL_PRIORITY_CLASS)
+        )
+        try:
+            yield
+        finally:
+            if raised:
+                self.kernel.SetPriorityClass(process, NORMAL_PRIORITY_CLASS)
+
     def key_event(self, virtual_key: int, held: bool) -> None:
         flags = 0 if held else KEYEVENTF_KEYUP
         key = _KeyboardInput(virtual_key, 0, flags, 0, 0)
         event = _Input(INPUT_KEYBOARD, _InputData(keyboard=key))
         if self.user.SendInput(1, ctypes.byref(event), ctypes.sizeof(event)) != 1:
             raise RuntimeError("Windows did not accept the requested keyboard event.")
+
+
+def client_view(desktop: WindowsDesktop, hwnd: int, pixels: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    """Crop a captured BGRA window to its client area in the shared viewport."""
+    left, top, right, bottom = desktop.client_in_capture(hwnd)
+    frame_height, frame_width = pixels.shape[:2]
+    if not (0 <= left < right <= frame_width and 0 <= top < bottom <= frame_height):
+        raise ObservationUnavailable("The game client area does not match the captured frame.")
+    image = cv2.cvtColor(pixels[top:bottom, left:right], cv2.COLOR_BGRA2BGR)
+    width, height = VIEWPORT["width"], VIEWPORT["height"]
+    if image.shape[:2] != (height, width):
+        image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+    return image
+
+
+# A view or the reason that it is unusable, with the time it was received.
+Capture = tuple[NDArray[np.uint8] | ObservationUnavailable, float]
 
 
 class GeodeKeyboard:
@@ -257,7 +295,7 @@ class GeodeKeyboard:
 class WindowsGame:
     def __init__(
         self, desktop: WindowsDesktop, hwnd: int,
-        receive: Callable[[], Awaitable[Frame | None]],
+        receive: Callable[[], Awaitable[Capture | None]],
         keyboard: GeodeKeyboard | None = None,
     ) -> None:
         self.desktop = desktop
@@ -292,23 +330,18 @@ class WindowsGame:
         deadline = monotonic() + 3
         while True:
             try:
-                frame = await asyncio.wait_for(self.receive(), timeout=deadline - monotonic())
+                capture = await asyncio.wait_for(self.receive(), timeout=deadline - monotonic())
             except TimeoutError as error:
                 raise ObservationUnavailable("Windows stopped delivering game frames.") from error
-            if frame is None:
+            if capture is None:
                 raise ObservationUnavailable("Windows closed the game capture.")
-            if frame.presented_ms >= self._capture_after_ms:
+            view, received_ms = capture
+            if received_ms >= self._capture_after_ms:
                 break
         self._require_window()
-        left, top, right, bottom = self.desktop.client_in_capture(self.hwnd)
-        frame_height, frame_width = frame.pixels.shape[:2]
-        if not (0 <= left < right <= frame_width and 0 <= top < bottom <= frame_height):
-            raise ObservationUnavailable("The game client area does not match the captured frame.")
-        image = cv2.cvtColor(frame.pixels[top:bottom, left:right], cv2.COLOR_BGRA2BGR)
-        width, height = VIEWPORT["width"], VIEWPORT["height"]
-        if image.shape[:2] != (height, width):
-            image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
-        return Frame(image, frame.presented_ms)
+        if isinstance(view, ObservationUnavailable):
+            raise view
+        return Frame(view, received_ms)
 
     async def set_jump(self, held: bool) -> None:
         if held == self._jump_held:
@@ -321,7 +354,8 @@ class WindowsGame:
         self._jump_held = held
 
     def now_ms(self) -> float:
-        return monotonic() * 1000
+        # monotonic() advances in steps of about 16 ms on Python 3.11 for Windows.
+        return perf_counter() * 1000
 
 
 @asynccontextmanager
@@ -342,27 +376,43 @@ async def open_window_game(
             await asyncio.sleep(0.1)
 
     loop = asyncio.get_running_loop()
-    frames: asyncio.Queue[Frame | None] = asyncio.Queue(maxsize=1)
-    capture = WindowsCapture(cursor_capture=False, window_hwnd=hwnd)
+    captures: asyncio.Queue[Capture | None] = asyncio.Queue(maxsize=1)
 
-    def publish(frame: Frame | None) -> None:
-        if frames.full():
-            frames.get_nowait()
-        frames.put_nowait(frame)
+    def publish(capture: Capture | None) -> None:
+        if captures.full():
+            captures.get_nowait()
+        captures.put_nowait(capture)
 
-    @capture.event
     def on_frame_arrived(frame, _control) -> None:
-        received_ms = monotonic() * 1000
-        loop.call_soon_threadsafe(publish, Frame(frame.frame_buffer.copy(), received_ms))
+        received_ms = perf_counter() * 1000
+        # Convert on the capture thread so the next view is ready when a decision finishes.
+        try:
+            view = client_view(desktop, hwnd, frame.frame_buffer)
+        except ObservationUnavailable as error:
+            view = error
+        loop.call_soon_threadsafe(publish, (view, received_ms))
 
-    @capture.event
     def on_closed() -> None:
         loop.call_soon_threadsafe(publish, None)
 
-    control = capture.start_free_threaded()
-    game = WindowsGame(desktop, hwnd, frames.get, keyboard)
+    def start_capture(interval_ms: int | None):
+        capture = WindowsCapture(
+            cursor_capture=False, minimum_update_interval=interval_ms, window_hwnd=hwnd,
+        )
+        capture.event(on_frame_arrived)
+        capture.event(on_closed)
+        return capture.start_free_threaded()
+
     try:
-        yield game
+        # The default interval skipped 12 of 60 game frames per second with a 144 Hz display attached.
+        control = start_capture(1)
+    except Exception:
+        # Older Windows versions only accept the default interval.
+        control = start_capture(None)
+    game = WindowsGame(desktop, hwnd, captures.get, keyboard)
+    try:
+        with desktop.prioritized():
+            yield game
     finally:
         try:
             await game.set_jump(False)

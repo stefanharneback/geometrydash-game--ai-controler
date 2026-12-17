@@ -59,9 +59,11 @@ use the [Geode adapter](#play-while-another-application-has-focus).
 
 The adapter captures the game window and crops its client area to the shared
 640 × 360 viewport. The input timing measures elapsed time from the Windows
-capture callback through Windows accepting the key event. Check frame
-delivery, avatar tracking and a visible jump in the short attempt before
-evaluating full levels. The [development plan](docs/development-plan.md)
+capture callback through Windows accepting the key event. While it plays,
+Dashbot raises its own process priority from normal to above normal so other
+busy programs delay its decisions less. It restores the priority afterwards.
+Check frame delivery, avatar tracking and a visible jump in the short attempt
+before evaluating full levels. The [development plan](docs/development-plan.md)
 records the earlier VMware experiments and subsequent Windows host trials.
 
 ### Play while another application has focus
