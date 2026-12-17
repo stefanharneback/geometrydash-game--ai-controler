@@ -65,22 +65,38 @@ artifact hashes with the run. Synthetic test cases belong under `tests/`.
 
 ## Commit and push
 
-1. Give each commit one reviewable purpose. Keep a behavior change with the
+Finish every change with these steps. They apply to coding agents as well.
+The [runbook](docs/RUNBOOK.md#commit-and-push) has the commands.
+
+1. Commit locally when the relevant checks pass. No separate request is
+   needed. If a live check is blocked, commit anyway and name the missing
+   check in [status](docs/STATUS.md). Leave unrelated work unstaged and
+   mention it at handoff.
+2. Give each commit one reviewable purpose. Keep a behavior change with the
    regression test and usage change it needs. Keep independent research notes
    or tool changes in their own commits. Prefer a working, testable revision
    at each step.
-2. Stage named paths or selected hunks. Inspect `git diff --cached` and
+3. Stage named paths or selected hunks. Inspect `git diff --cached` and
    `git diff --cached --check`. Confirm that run artifacts and unrelated work
    are outside the staged diff. Use an English imperative subject that names
    the change.
-3. Before an authorized push, check `git status --short --branch` and the
-   configured remote destination. Fetch the target branch and inspect the
-   outgoing commits, for example `git log --oneline origin/main..HEAD`.
-4. Advance `main` to the tested commits when they are ready to sync. Use
+4. Before a push, check `git status --short --branch` and the configured
+   remote destination. Fetch the target branch and inspect the outgoing
+   commits, for example `git log --oneline origin/main..HEAD`. The repository
+   is public. Confirm that the whole range is free of captured game material,
+   credentials and personal data.
+5. Ask the repository owner to approve the push, unless the task already
+   includes it. Name the commits, branch and remote, and point out older
+   commits in the range. A force push or a rewrite of published commits needs
+   its own approval.
+6. Advance `main` to the tested commits when they are ready to sync. Use
    `git merge --ff-only <branch>` where the histories allow it, then use a
    regular push. If the remote has advanced, reconcile its changes locally
    and rerun affected checks before retrying. Record test outcomes and run IDs
    alongside the change.
+7. After the push, confirm that the branch is in sync and that the
+   [test workflow](.github/workflows/test.yml) passes for the pushed commit.
+   Correct a failure in a new commit.
 
 ## Hand off to another client
 

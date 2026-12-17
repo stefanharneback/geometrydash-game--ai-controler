@@ -128,3 +128,41 @@ $probe = 'C:\tmp\repos\_runs\geometrydash-game--ai-controler\steam-host-geode-ba
 Inspect `live.json` for errors, focus counts and `stage_removed`. Confirm
 cleanup in `steam-restored.json` before another run. Record the run ID,
 revision, verified clears and unresolved cases in [status](STATUS.md).
+
+## Commit and push
+
+Finish every change here. The [rules](../CONTRIBUTING.md#commit-and-push)
+describe what belongs in a commit and who approves a push. Run the first
+block once for each purpose, with the paths that belong to it.
+
+```powershell
+git status --short --branch
+git add -- src/dashbot/agents/reactive.py tests/test_reactive.py
+git diff --cached --check
+git diff --cached
+git commit -m 'Name the change in the imperative'
+```
+
+If Git reports an unknown author identity, reuse the one from the latest
+commit for that command.
+
+```powershell
+git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" commit -m 'Name the change in the imperative'
+```
+
+Review everything that a push would publish.
+
+```powershell
+git fetch origin
+git status --short --branch
+git log --oneline --stat origin/main..HEAD
+```
+
+Push after the owner's approval. Then wait for the tests on GitHub. A new
+run can take a few seconds to appear.
+
+```powershell
+git push origin main
+$run = gh run list --commit (git rev-parse HEAD) --limit 1 --json databaseId --jq '.[0].databaseId'
+gh run watch $run --exit-status
+```

@@ -21,7 +21,11 @@
 - Apply the user's storage and cost instructions to experiments. For a
   retained run, record the source revision, configuration, artifact paths and
   hashes in the run manifest.
-- Follow [review and publication](CONTRIBUTING.md#review-before-publication).
-  Keep commits focused and check the branch and destination before an
-  authorized push. At handoff, refresh [status](docs/STATUS.md) with the
-  tested revision, run IDs, outcomes, remaining gaps and one next action.
+- Review each change as described in
+  [review before publication](CONTRIBUTING.md#review-before-publication).
+- Finish it with [commit and push](CONTRIBUTING.md#commit-and-push). Commit
+  locally when the relevant checks pass, without waiting for a separate
+  request. Then review the outgoing commits and ask the repository owner to
+  approve the push, unless the task already includes it.
+- At handoff, refresh [status](docs/STATUS.md) with the tested revision,
+  run IDs, outcomes, remaining gaps and one next action.
