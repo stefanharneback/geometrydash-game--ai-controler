@@ -5,11 +5,13 @@ real-time control, learning from pixels and interpreting game policies. The
 prototype's own browser runs provide the evidence about this particular demo.
 The experiments below are proposals.
 
-## What should the reactive player do next?
+For implemented milestones and the current task, see the
+[development plan](development-plan.md) and [status](STATUS.md).
 
-The current rule estimates the closing gap from recent frames. It can identify
-a jump from the floor, but the platform section also requires a landing
-surface and a decision about when to jump again. First measure the error in
+## How can we measure jump timing?
+
+The reactive player estimates the closing gap from recent frames and uses
+landing surfaces to decide when to jump again. First measure the error in
 estimated platform tops and cube motion against labelled frames around the
 first failing landing. Then compare the existing rule with a controller that
 projects a few candidate takeoff times through the observed jump arc. Use the

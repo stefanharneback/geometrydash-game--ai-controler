@@ -1,18 +1,27 @@
 # Dashbot project instructions
 
-- Read [the specification](docs/SPEC.md) for the observation and action limits
-  and [the development plan](docs/development-plan.md) for milestone evidence.
+- Start with [current status](docs/STATUS.md) and `git status --short --branch`.
+  Follow the user's task. Use the next item on the status page for a general
+  request to continue. Read the relevant [runbook](docs/RUNBOOK.md) section.
+- For routine work in Codex or Claude Code, start with a small model or low
+  effort when available. Run checks locally, inspect the short summary and
+  open only the relevant tests, code and frames. Use deeper reasoning when
+  evidence conflicts or a change spans several subsystems.
+- Follow [the player specification](docs/SPEC.md). Use rendered pixels,
+  previous controls and timing. Keep recorded frame numbers in offline tests.
 - Keep browser or window control in `envs/`, image interpretation in `vision.py`,
   decisions in `agents/` and outcome reporting in `evaluation.py`. Use the
   existing `Game` interface when changing a controller.
-- Use the checkout's physical `.venv`. Run the relevant tests and name any
-  unverified live behavior in the handoff. The local suite is
-  `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
+- Use this checkout's physical `.venv`. Reproduce one failure, test one
+  hypothesis and run the relevant regression checks. Verify gameplay changes
+  live when in scope. Count all attempts and check the visible completion image.
 - Keep code, identifiers, technical comments and commits in English. Use
   synthetic fixtures in Git. Keep captured game frames, videos, reports,
   datasets and model weights in the project's external run storage.
 - Apply the user's storage and cost instructions to experiments. For a
   retained run, record the source revision, configuration, artifact paths and
   hashes in the run manifest.
-- Use focused commits and check the intended branch and destination before
-  publishing. Follow [the contribution workflow](CONTRIBUTING.md).
+- Follow [review and publication](CONTRIBUTING.md#review-before-publication).
+  Keep commits focused and check the branch and destination before an
+  authorized push. At handoff, refresh [status](docs/STATUS.md) with the
+  tested revision, run IDs, outcomes, remaining gaps and one next action.

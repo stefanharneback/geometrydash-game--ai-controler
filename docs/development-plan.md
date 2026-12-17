@@ -1,12 +1,16 @@
-# Development plan
+# Development plan and milestone evidence
+
+See [status](STATUS.md) for the next task and [the runbook](RUNBOOK.md)
+for reproducible checks. This page records earlier experiments and the
+evidence for each milestone.
 
 ## Starting point
 
-At revision `718de3b`, the web player recognizes the opening ground obstacles
+At revision `718de3b`, the web player recognized the opening ground obstacles
 in Stereo Madness. Five live attempts recorded 2, 2, 2, 3 and 3 observed
-landings. Six unit tests cover perception, jump timing and input cleanup.
-The evaluation loop counts landings and reports tracking loss, restart or
-timeout. Full-level completion detection and training are planned work.
+landings. Six unit tests covered perception, jump timing and input cleanup.
+The evaluation loop counted landings and reported tracking loss, restart or
+timeout. Full-level completion detection and training came later.
 The archived baseline is run `browser-prototype--bc58`.
 
 The reactive controller completed Stereo Madness in normal mode in run
@@ -25,24 +29,15 @@ The final reactive controller cleared all five fresh attempts in
 | 3. Learning baseline | Wrap the adapter as training episodes. Start with a discrete hold/release Deep Q-Network (DQN). Reward new progress within an attempt and completion. Collect transitions with their actual elapsed time. | First reproduce a short training run from its config and reload its checkpoint. Evaluate a frozen model against the starting policy under the same conditions. For a full-level claim, retain a confirmed clear and all evaluation outcomes. |
 | 4. Windows and more levels | Add a Steam window adapter. Calibrate capture, focus, reset and input timing on Stereo Madness. Add each new form or platformer control against the versioned level list. | Run the same outcome checks on Windows. Publish coverage per player, game version and level in the run report. |
 
-For the first learning comparison, choose and record an interaction and
-wall-clock budget before training. A proposed starting evaluation uses three
-independently trained seeds and five fresh attempts per checkpoint. Report
-per-seed results and infrastructure failures. Increase the sample before
-drawing conclusions from small differences.
+## Learning work
 
-## Next development change
-
-The learning controller now uses the same episode outcomes as the reactive
-controller. It updates a small Deep Q-Network between attempts and saves
-frozen checkpoints. Compare the starting and trained checkpoints within
-each seed using the same real-time game settings. Check the retry screenshots
-alongside tracked duration and clear count before making a learning claim.
-
-After the learner produces checkpoints, add training curves and aligned
-evaluation clips. The Windows adapter can proceed independently once the
-episode signals are stable. Update milestone status alongside the change and
-cite the run that meets its acceptance criteria.
+The [trainer](../src/dashbot/training.py) now uses Double DQN, n-step
+returns and versioned checkpoints. The benchmark below predates that update.
+For a new comparison, record the interaction and time budgets, reload the
+checkpoints and evaluate frozen starting and trained weights under the same
+conditions for each seed. Report clears, retry screens, tracked duration and
+infrastructure failures. [Learning visualizations](learning-visualization.md)
+remain a separate proposal.
 
 ## First learning benchmark
 
@@ -101,12 +96,9 @@ sample briefly delivered about 26 frames per second before returning to
 one per second. Targeted Space messages reached the Windows queue. The
 captures yielded no confirmed background jump.
 
-On the Windows host, first repeat the short web opening check, then measure
-frame delivery, restart and visible jump response in Steam with the game in
-the foreground. Record the Steam build, capture settings and result frame.
 The avatar in the guest pilot had a lime hue around 45–46 on the OpenCV scale.
-The original detector expected 55–67. Measure capture cadence independently
-of the player detector when comparing the two machines.
+The original detector expected 55–67. The subsequent host trials measured
+capture cadence and player tracking separately.
 
 ## Steam on the Windows host
 
@@ -161,9 +153,8 @@ The step-down check now rejects a landing over detected floor hazards.
 In run `spike-gap-replay-20261209T094349Z`, the adjusted controller held Space
 84–119 ms longer across four recorded failures. Run
 `web-spike-gap-20261209T094307Z` completed Stereo Madness in Edge with the
-adjustment and captured the **Level Complete!** panel. Repeat the
-five-attempt Steam batch and confirm that a visible clear also produces
-`completed` in the report. Then test Back on Track and Polargeist.
+adjustment and captured the **Level Complete!** panel. The following
+background trials checked visible clears against the recorded outcomes.
 
 ## Background input on the Windows host
 
@@ -201,7 +192,7 @@ focus in 8,208 samples. The 95th percentile from capture callback to input
 acknowledgement was 30.40 milliseconds across 1,034 presses. The run
 manifest and evidence are in the external run storage on V:.
 
-## Multi-level preparation
+## Multi-level Steam trials
 
 The level catalog in `src/dashbot/levels.py` enumerates the 22 built-in
 classic levels for Geometry Dash 2.2091 (Steam build `26002420`). The Geode
@@ -215,11 +206,24 @@ floor/ceiling ridge detection, horizontal mirror canonicalization, and vertical
 inverted-gravity canonicalization for cube, ship and ball (via gravity portals
 as well as ceiling/floor and ship-thrust self-correction).
 
-Before claiming clears on new levels:
-1. Rebuild and install `dashbot.background-input.geode` (`1.1.0`) with
-   `mods/background-input/build.py` (Zig 0.15.2) into `geode/mods/`.
-2. Re-run the Stereo Madness regression check in Edge and Steam.
-3. Run live Steam evaluations and color/timing calibrations on *Back on Track*
-   through *Cycles*/*xStep*. Later built-in modes (UFO, Wave, Mini, Speed,
-   Dual, Robot, Spider, Swing and Platformer) still require dedicated control
-   or RL training.
+The calibration series through `steam-calib--c4r10` exercised levels 1–8.
+Stereo Madness and Back on Track produced confirmed clears. Dry Out, Base
+After Base, Can't Let Go, Jumper and Time Machine still need verified clears.
+The catalog establishes level selection. Later modes including UFO, Wave,
+Robot, Spider, Swing and platformer controls require additional work.
+
+The following background trials used successive working copies based on
+`c08faa1`. The external manifests identify the exact patch for each run.
+Some trials stopped a level at the first clear. Counts include all attempts
+actually played and describe those runs only.
+
+| Run | Evidence | What changed |
+| --- | --- | --- |
+| `steam-step-down--qw6k` | Back on Track 1/2, Polargeist 1/2, Stereo Madness 0/3 | A wider step-down rule helped at the 21 s obstacle but failed at narrow suspended blocks. |
+| `steam-landing--o5s7` | Stereo Madness 1/1, Back on Track 0/2 | Restored the narrow-block guard. Both flight failures occurred near 46.5 s. |
+| `steam-flight--8oif` | Back on Track 2/2, Stereo Madness 1/1 | Preferred a reachable nearby corridor when flying between staggered blocks. |
+| `steam-polargeist--5y5e` | Polargeist 0/2, Back on Track 1/1, Stereo Madness 1/1 | Rejected a spurious gravity portal and a false ship detection. Both Polargeist attempts passed the 15 s section. |
+
+The last row corresponds to controller commit `bee8e97`. See the
+[latest results](STATUS.md#latest-verified-steam-run) for evidence locations,
+latency and the remaining work.

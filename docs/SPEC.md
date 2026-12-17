@@ -7,18 +7,19 @@ requires the game's visible completion screen for that attempt. Record one
 outcome per attempt. Report clears out of all attempts, including tracking
 failures, and retain the evidence for each claimed clear.
 
-The first target is Stereo Madness in the official browser demo. The longer-term
-target is every built-in level of a recorded Steam release on Windows. At the
-start of that milestone, enumerate the levels by ID, version and mode. Include
-platformer levels with their directional controls. Evaluate community levels
-only against a named, versioned set. [Official demo](https://www.geometrydash.com/game/)
+Use Stereo Madness in the [official browser demo](https://www.geometrydash.com/game/)
+as the web reference. The longer-term target is every built-in level of a
+recorded Steam release on Windows. The [level catalog](../src/dashbot/levels.py)
+currently covers 22 classic levels by ID, version and mode. Extend coverage
+to platformer levels with their directional controls. Evaluate community
+levels only against a named, versioned set.
 
 ## What each player may use
 
 | Player | Information and actions | Acceptance evidence |
 | --- | --- | --- |
 | Reactive | Read the rendered frames and their timing. Estimate motion, surfaces and hazards from recent frames. Choose controls on the live attempt through rules or short-horizon planning. | Capture the frame and input around a decision. A synthetic change in a hazard's position or speed should change the timing of the response. Verify clears in the playable game. |
-| Learning | Start from randomly initialized weights. Learn from its own interactions and rewards. The proposed first observation is a short history of game images plus the previous button state. | Save training budget, seeds and model checkpoint. Freeze the model for evaluation, report its clears per level and compare with its starting policy and the reactive player. |
+| Learning | Start from randomly initialized weights. Learn from its own interactions and rewards. Observe a short history of game images plus the previous button state. | Save training budget, seeds and model checkpoint. Freeze the model for evaluation, report its clears per level and compare with its starting policy and the reactive player. |
 
 Both use ordinary player controls. Keep the agent's inputs limited to visible
 game information, previous actions and timing. Scripted level solutions, internal

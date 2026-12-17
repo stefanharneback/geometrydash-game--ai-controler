@@ -3,8 +3,10 @@
 ## Agent instructions
 
 Open the repository root in your coding agent. [AGENTS.md](AGENTS.md)
-contains the project instructions. [CLAUDE.md](CLAUDE.md) imports them for
-Claude Code. Set up personal agent settings and sign-ins on each machine.
+contains the shared instructions. [CLAUDE.md](CLAUDE.md) imports them for
+Claude Code. Use [status](docs/STATUS.md) to resume work and the
+[runbook](docs/RUNBOOK.md) for short commands and saved Steam examples.
+Set up personal agent settings and sign-ins on each machine.
 
 ## Develop and verify
 
@@ -43,6 +45,24 @@ Windows machine is `V:\runs\geometrydash-game--ai-controler`. Pass a new file
 in the reserved run directory to `--report`. Save the command, versions and
 artifact hashes with the run. Synthetic test cases belong under `tests/`.
 
+## Review before publication
+
+1. Compare the change with the intended behavior in [the specification](docs/SPEC.md).
+   Inspect the diff and run relevant synthetic tests. Check a nearby case
+   where the decision should stay the same.
+2. For controller or vision changes, use [archived decisions](docs/RUNBOOK.md#offline-checks)
+   when available. Compare live attempts on the affected level with the
+   reference levels. Check the completion frames and every failed attempt.
+   Record skipped checks and differences in settings or timing.
+3. Before publication, review the entire outgoing range and the full test
+   summary. For a second review, give the reviewer the exact base and head,
+   expected behavior, acceptance criteria, commands and run IDs. Resolve
+   findings, then repeat the affected checks. The current workflow runs on
+   push or manual dispatch. Independent review is a separate manual step.
+4. Update [status](docs/STATUS.md) at handoff with the verified code
+   revision, evidence, remaining risks and a single next action. Use
+   [the development plan](docs/development-plan.md) for durable milestones.
+
 ## Commit and push
 
 1. Give each commit one reviewable purpose. Keep a behavior change with the
@@ -61,3 +81,11 @@ artifact hashes with the run. Synthetic test cases belong under `tests/`.
    regular push. If the remote has advanced, reconcile its changes locally
    and rerun affected checks before retrying. Record test outcomes and run IDs
    alongside the change.
+
+## Hand off to another client
+
+Open the same checkout to share local changes. For a different machine,
+verify that the selected branch contains the intended commits, set up
+its own `.venv` and make the required external run folders available.
+Use `git status --short --branch` and `git log -1 --oneline` at both ends.
+Share the run IDs and location of any evidence the other client will need.

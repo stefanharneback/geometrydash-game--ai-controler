@@ -1,9 +1,13 @@
 # Dashbot
 
-Dashbot is a Python project for screen-based players in the official Geometry
-Dash web demo and the Windows Steam game. The reactive player estimates the
-cube or ship position, platforms and obstacles from live frames. It uses
-recent frames to time Space presses and releases in Stereo Madness.
+Dashbot plays the official Geometry Dash web demo and the Windows Steam game
+from rendered frames. The reactive player tracks the avatar and nearby
+hazards to time Space presses and releases. A separate learning player
+trains on its own attempts.
+
+**Continuing development?** Start with [current results and the next task](docs/STATUS.md).
+The [runbook](docs/RUNBOOK.md) has short local checks, replay commands and
+Steam verification steps for Codex, Claude Code and human contributors.
 
 ## Run on Windows
 
@@ -46,7 +50,8 @@ python -m venv .venv
 Steam and Dashbot run in the same interactive Windows session. In Geometry
 Dash, use a windowed 16:9 size and start Stereo Madness in normal mode. Verify
 that Space jumps and R restarts the level. Keep the game in the foreground
-when Dashbot starts the attempt.
+throughout the attempt when using foreground input. For background play,
+use the [Geode adapter](#play-while-another-application-has-focus).
 
 ```powershell
 & .\.venv\Scripts\dashbot.exe --backend steam --attempts 1 --seconds 10
@@ -56,8 +61,8 @@ The adapter captures the game window and crops its client area to the shared
 640 × 360 viewport. The input timing measures elapsed time from the Windows
 capture callback through Windows accepting the key event. Check frame
 delivery, avatar tracking and a visible jump in the short attempt before
-evaluating full levels. See the [development plan](docs/development-plan.md)
-for the live VMware measurements and remaining Steam checks.
+evaluating full levels. The [development plan](docs/development-plan.md)
+records the earlier VMware experiments and subsequent Windows host trials.
 
 ### Play while another application has focus
 
@@ -81,9 +86,10 @@ named level command.
 ```
 
 With `--steam-level <slug>` (such as `stereo-madness`, `back-on-track` or
-`polargeist`), the mod opens that built-in classic level at the start of each
-attempt; levels beyond Stereo Madness require rebuilding and reinstalling
-`dashbot.background-input.geode` (`1.1.0`). To play a level already open in
+`polargeist`), mod 1.1.0 opens the selected level at the start of each attempt.
+The [catalog](src/dashbot/levels.py) contains 22 classic levels. See
+[verified results](docs/STATUS.md) for gameplay coverage. Upgrade older mods
+to 1.1.0 to select levels beyond Stereo Madness. To play a level already open in
 normal mode, omit `--steam-level` and the adapter restarts it with R. The mod
 dispatches input inside the game while Dashbot reads the same window capture
 and times its jumps from pixels.
@@ -133,11 +139,13 @@ saved results for progress. Tracked seconds measure observation time in play.
 
 ## Code and verification
 
-- `envs/web.py` opens the demo, streams the rendered page, and sends keys.
-- `vision.py` estimates the player, floor, and obstacles from pixels.
-- `agents/reactive.py` decides when to jump. Both players use the `Game`
-  protocol in `game.py` to interact with the adapters.
-- `evaluation.py` runs attempts and records observations and actions.
+- [Web](src/dashbot/envs/web.py) and [Steam](src/dashbot/envs/windows.py)
+  provide frames and controls through the [Game protocol](src/dashbot/game.py).
+- [Vision](src/dashbot/vision.py) detects the player, surfaces and obstacles.
+- The [reactive player](src/dashbot/agents/reactive.py) decides when to jump
+  or apply thrust. The [learning player](src/dashbot/agents/learning.py)
+  chooses actions from a frame history.
+- [Evaluation](src/dashbot/evaluation.py) records attempts and outcomes.
 
 Run the local tests with the virtual environment's Python.
 
@@ -151,7 +159,7 @@ command in **Run on Windows**. Keep live screenshots and reports in run storage.
 ## Project documentation
 
 - [Player specification and acceptance criteria](docs/SPEC.md)
-- [Development plan and current milestone](docs/development-plan.md)
+- [Milestones and experiment history](docs/development-plan.md)
 - [Research and proposed experiments](docs/research.md)
 - [Learning curves, video and decision inspection](docs/learning-visualization.md)
 - [Development, testing, commits and push](CONTRIBUTING.md)

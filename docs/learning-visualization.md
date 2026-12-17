@@ -1,8 +1,8 @@
 # Visualizing the learning player
 
-Planned for the learning milestone. Today the CLI shows a live browser with
-`--headed` and emits a JSON report of the reactive player's jumps. Once training
-produces checkpoints, the following views can answer two different questions.
+The [training workflow](../README.md#train-the-learning-player) already saves
+checkpoints and per-attempt metrics. The following views are proposed for
+inspecting those results and the [learning benchmark](development-plan.md#first-learning-benchmark).
 
 ## How did performance change?
 
