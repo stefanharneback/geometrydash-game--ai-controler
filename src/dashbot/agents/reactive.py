@@ -28,6 +28,7 @@ class ReactivePlayer:
         self._orb_offsets: list[tuple[float, tuple[tuple[float, float], ...]]] = []
         self._orb_press = False
         self._held = False
+        self._grounded_cube_ms: float | None = None
 
     def _reset_motion_state(self) -> None:
         self._previous_gap = None
@@ -42,6 +43,7 @@ class ReactivePlayer:
         self._flight_history.clear()
         self._orb_offsets.clear()
         self._orb_press = False
+        self._grounded_cube_ms = None
 
     def _portal_gravity_flip(self, scene: Scene, presented_ms: float) -> bool | None:
         if scene.player is None:
@@ -223,7 +225,23 @@ class ReactivePlayer:
             self._flip_evidence = 0
         return self.choose_jump(flipped_scene, frame.presented_ms, frame_age_ms)
 
+    def _settle_ship_reading(self, scene: Scene, presented_ms: float) -> Scene:
+        """Keep a cube that stood on a surface a frame ago from turning into a ship at once."""
+        previous_ms = self._grounded_cube_ms
+        self._grounded_cube_ms = presented_ms if scene.grounded and not scene.flying else None
+        if (
+            scene.flying
+            and self._previous_flight is None
+            and previous_ms is not None
+            and 0 < presented_ms - previous_ms <= 85
+            and self._rests_on_surface(scene)
+        ):
+            # A merged outline can read as a ship for one frame even where a ceiling is visible.
+            return replace(scene, flying=False)
+        return scene
+
     def choose_jump(self, scene: Scene, presented_ms: float, frame_age_ms: float) -> bool:
+        scene = self._settle_ship_reading(scene, presented_ms)
         if scene.flying and scene.player is not None:
             self._previous_gap = None
             self._previous_clearance = None

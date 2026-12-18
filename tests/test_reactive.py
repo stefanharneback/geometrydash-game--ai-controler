@@ -220,6 +220,19 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertFalse(merged.grounded)
         self.assertFalse(player.act(Frame(pixels, 0), merged, 16, False))
 
+    def test_waits_a_frame_before_flying_a_cube_that_stood_on_a_platform_below_a_ceiling(self) -> None:
+        platform = (Surface(100, 500, 240),)
+        cube = Scene(Box(220, 207, 33, 33), 340, (), platforms=platform, cube_width=33.28)
+        merged = Scene(
+            Box(213, 207, 38, 32), 340, (), platforms=platform, cube_width=33.28, flying=True,
+            ceiling_y=37,
+        )
+        player = ReactivePlayer()
+
+        self.assertFalse(player.choose_jump(cube, 0.0, 16))
+        self.assertFalse(player.choose_jump(merged, 30.0, 16))
+        self.assertTrue(player.choose_jump(merged, 60.0, 16))
+
     def test_ship_avoids_mid_height_ceiling_and_floor_obstacles(self) -> None:
         ship = Box(215, 170, 40, 20)
         ceiling_hazard = Scene(

@@ -35,6 +35,7 @@ REGRESSIONS = (
     Regression("wide two-block step", "steam-orb-live--r4k9", "polargeist", 2, 3566, True),
     Regression("column in the fall path", "steam-dry-out--d7x3", "dry-out", 1, 1990, True),
     Regression("trail joined to a grounded cube", "steam-dry-out--k3p8", "polargeist", 2, 5083, False),
+    Regression("ship reading below a ceiling", "steam-dry-out--m6v2", "dry-out", 2, 2082, False),
 )
 
 
