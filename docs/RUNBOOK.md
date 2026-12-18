@@ -18,16 +18,16 @@ $inspect = '.\scripts\inspect_steam_run.py'
 ```
 
 With the archive available, set `$runs` to its root. The defaults below
-match the Windows host. The thirteen checks cover landings, steps, a ship
-corridor, orbs, false orbs and portals, and cubes that blend into the
-background.
+match the Windows host. The fourteen checks cover landings, steps, a ship
+corridor, orbs, false orbs and portals, cubes that blend into the
+background, and a column in the path of a fall.
 
 ```powershell
 $runs = 'V:\runs\geometrydash-game--ai-controler'
 & $python -B $inspect check $runs
 ```
 
-Expect `13/13` on the recorded baseline. A changed decision, missing frame,
+Expect `14/14` on the recorded baseline. A changed decision, missing frame,
 lost player or unavailable archive returns a nonzero exit code. Check the
 named case before changing its expectation. On a machine without the archive,
 run the synthetic suite and report the gap. The case list in the

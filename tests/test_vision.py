@@ -449,6 +449,21 @@ class VisionTests(unittest.TestCase):
             scene.raised_obstacles,
         )
 
+    def test_measures_where_a_column_ends_and_where_a_floating_block_ends(self) -> None:
+        pixels = np.full((360, 640, 3), (122, 56, 20), dtype=np.uint8)
+        cv2.line(pixels, (0, 300), (639, 300), (245, 245, 245), 1)
+        cv2.rectangle(pixels, (128, 237), (159, 266), (0, 245, 0), -1)
+        for left, top, bottom in ((330, 120, 268), (430, 150, 184)):
+            cv2.rectangle(pixels, (left, top), (left + 33, bottom), (20, 10, 15), -1)
+            cv2.rectangle(pixels, (left, top), (left + 33, bottom), (245, 245, 245), 1)
+            cv2.line(pixels, (left, top + 33), (left + 33, top + 33), (245, 245, 245), 1)
+
+        scene = analyze(pixels)
+
+        bottoms = {surface.left: surface.bottom for surface in scene.platforms}
+        self.assertAlmostEqual(bottoms[330], 268, delta=2)
+        self.assertAlmostEqual(bottoms[430], 184, delta=2)
+
     def test_rejects_background_matched_pad_and_unringed_floor_decorations(self) -> None:
         pixels = np.full((360, 640, 3), (160, 25, 230), dtype=np.uint8)
         cv2.line(pixels, (0, 268), (639, 268), (245, 245, 245), 1)

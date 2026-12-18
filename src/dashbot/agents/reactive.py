@@ -965,6 +965,16 @@ class ReactivePlayer:
             if not surface.left < edge < landing_x + width < surface.right:
                 continue
             if any(
+                # A column that reaches below the cube's level is a wall in the fall path,
+                # unlike a floating block that the falling cube can pass under.
+                edge <= blocker.left < landing_x + width
+                and -width * 0.3 <= height - blocker.y <= width * 2.2
+                and blocker.bottom is not None
+                and blocker.bottom >= height + width * 0.5
+                for blocker in scene.platforms
+            ):
+                continue
+            if any(
                 abs(hazard.y - surface.y) < width * 0.14
                 and hazard.left < landing_x + width
                 and hazard.right > edge + width * 0.15

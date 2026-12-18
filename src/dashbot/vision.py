@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -34,6 +34,8 @@ class Surface:
     left: int
     right: int
     y: int
+    # Lowest row of the block's visible side outlines, so a column can be told from a floating block.
+    bottom: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -749,7 +751,31 @@ def find_platforms(
             )
         else:
             merged.append(surface)
-    return tuple(sorted(merged, key=lambda surface: surface.right, reverse=True))
+    return tuple(
+        Surface(surface.left, surface.right, surface.y, _column_bottom(white, surface, cube_width))
+        for surface in sorted(merged, key=lambda surface: surface.right, reverse=True)
+    )
+
+
+def _column_bottom(white: NDArray[np.uint8], surface: Surface, cube_width: float) -> int | None:
+    """Return the lowest row that both visible side outlines below a platform top reach."""
+    frame_width = white.shape[1]
+    max_gap = max(3, round(cube_width * 0.12))
+    bottoms = []
+    for x0, x1, visible in (
+        (surface.left - 2, surface.left + 3, surface.left > 2),
+        (surface.right - 3, surface.right + 2, surface.right < frame_width - 2),
+    ):
+        if not visible:
+            continue
+        rows = np.flatnonzero(white[surface.y + 1 :, x0:x1].any(axis=1))
+        if rows.size == 0 or rows[0] > max_gap:
+            bottoms.append(surface.y)
+            continue
+        breaks = np.flatnonzero(np.diff(rows) > max_gap + 1)
+        last = rows[breaks[0]] if breaks.size else rows[-1]
+        bottoms.append(surface.y + 1 + int(last))
+    return min(bottoms) if bottoms else None
 
 
 def find_raised_obstacles(

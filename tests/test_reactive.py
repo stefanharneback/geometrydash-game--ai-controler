@@ -460,6 +460,19 @@ class ReactivePlayerTests(unittest.TestCase):
 
         self.assertFalse(ReactivePlayer().choose_jump(scene, 0.0, 0.0))
 
+    def test_jumps_to_a_higher_column_that_blocks_the_fall_from_a_narrow_pillar(self) -> None:
+        cube = Box(220, 141, 33, 33)
+        pillar = Surface(230, 264, 174, 242)
+        floor = Surface(62, 568, 275)
+
+        def scene(*ahead: Surface) -> Scene:
+            return Scene(cube, 275, (), platforms=(*ahead, pillar), cube_width=33.28, floor_span=floor)
+
+        self.assertFalse(ReactivePlayer().choose_jump(scene(), 0.0, 0.0))
+        # A floating block ends at the cube's level, so the falling cube passes under it.
+        self.assertFalse(ReactivePlayer().choose_jump(scene(Surface(332, 366, 107, 174)), 0.0, 0.0))
+        self.assertTrue(ReactivePlayer().choose_jump(scene(Surface(332, 366, 107, 242)), 0.0, 0.0))
+
     def test_hits_downward_orb_and_remembers_brief_occlusion_behind_passed_orb(self) -> None:
         player = ReactivePlayer()
         passed = Box(75, 228, 16, 16)
