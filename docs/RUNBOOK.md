@@ -104,6 +104,11 @@ The CLI saves one report and the final images. Count every attempt, including
 tracking failures. Confirm each `completed` outcome against **Level Complete!**
 in its `attempt-N.png`. Record errors, the number of presses and latency.
 
+An `observation_failure` with "Windows stopped delivering game frames" means
+that the capture stopped, not that the player failed. Make sure the session is
+unlocked and the display is awake, then replay the level. It happened after
+long inactivity in `steam-dry-out--p4t7`.
+
 ### Temporary mod and failure traces on the original host
 
 The December diagnostic runs used a host-specific runner that restarts the

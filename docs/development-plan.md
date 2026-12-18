@@ -231,7 +231,8 @@ actually played and describe those runs only.
 | `steam-dry-out--d7x3` | Dry Out 0/3 | All three attempts walked off a column into a taller column in the inverted section at 37 s. |
 | `steam-dry-out--k3p8` | Dry Out 2/3, Polargeist 2/3, Back on Track 1/1, Stereo Madness 1/1 | Treated columns in a fall path as walls. First Dry Out clears. A trail read as a ship ended one Polargeist attempt. |
 | `steam-dry-out--m6v2` | Dry Out 3/5, Polargeist 5/5, Back on Track 1/1, Stereo Madness 1/1 | Ignored a ship reading when a trail joins a cube on the floor. |
+| `steam-dry-out--p4t7` | Dry Out 4/5, Polargeist 5/5, Back on Track stopped by the capture at 37.9 s | Waited a frame before flying a cube that stood on a surface. |
 
-The last row corresponds to controller commit `28ac817`. See the
+The last row corresponds to controller commit `b0568e9`. See the
 [latest results](STATUS.md#latest-verified-steam-run) for evidence locations,
 latency and the remaining work.
