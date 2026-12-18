@@ -1,46 +1,56 @@
 # Dashbot handoff
 
-Updated 17 December 2026, Stockholm time. The active task is **reactive play
+Updated 18 December 2026, Stockholm time. The active task is **reactive play
 in the windowed Steam game on display 2 while another app has focus**.
 Start with the [offline checks](RUNBOOK.md#offline-checks) from the repository root.
 
 ## Next task
 
-Continue with Dry Out, the next level without a clear. Its last attempts come
-from an older controller and all ended at 37.8 seconds. Play three attempts
-with the current code and the [live steps](RUNBOOK.md#live-steam-checks).
-Then reproduce the first repeated failure from the saved frames. Replay
-Polargeist, Back on Track and Stereo Madness after a controller change.
+Continue with Dry Out. In its inverted sections the controller also analyzes
+a vertically flipped frame. There a cube standing on a column can still read
+as a ship for one frame, because the guard from `28ac817` checks only the
+unflipped frame. Reproduce frame 2082 of `steam-dry-out--m6v2` attempt 2,
+apply the same guard to the flipped scene and play Dry Out with the
+[live steps](RUNBOOK.md#live-steam-checks). Replay Polargeist, Back on Track
+and Stereo Madness after the change.
 
 ## Latest verified Steam run
 
-`steam-orb-live--w2j6` played commit `954e231` on 17 December. **Every attempt
-cleared its level.**
+`steam-dry-out--m6v2` played commit `28ac817` on 18 December. **Dry Out
+cleared for the first time, and Polargeist cleared every attempt.**
 
 | Level | Clears | Durations | Frame to input p95 in ms (presses) |
 | --- | ---: | --- | --- |
-| Polargeist | 5/5 | 93.0, 93.0, 92.9, 93.1 and 92.9 s | 48–52 (190–207) |
-| Back on Track | 1/1 | 84.6 s | 51 (164) |
-| Stereo Madness | 1/1 | 88.8 s | 50 (161) |
+| Dry Out | 3/5 | 84.1, 84.1 and 84.1 s; restarts at 38.9 and 16.7 s | 37–54 (39–191) |
+| Polargeist | 5/5 | 92.9 s each | 38–52 (191–214) |
+| Back on Track | 1/1 | 84.5 s | 37 (169) |
+| Stereo Madness | 1/1 | 88.9 s | 44 (172) |
 
-- All seven final images show **Level Complete!**.
-- Dashbot ran at 55–57 observations per second while other software kept the
-  processor at 100% load. The oldest image behind a key press was 64 ms old.
-- The game held focus in 0 of 13,224 samples. The runner removed its temporary
-  Geode installation after play.
+- All ten final images of completed attempts show **Level Complete!**.
+  The first Dry Out clear also unlocked an icon on the game account.
+- Dashbot ran at 55–60 observations per second while the processor
+  averaged 92% load. The game held focus in 0 of 19,756 samples. The runner
+  removed its temporary Geode installation after play.
+- Dry Out attempt 2 crossed the column section and then ended at 38.9 s
+  after the false ship reading described above. Attempt 4 ended at 16.7 s,
+  where the cube jumped from a hanging box into a block with spikes on its
+  side instead of dropping to the platform below. Older controllers failed
+  there too.
 
-Three earlier runs that evening led to the fixes below.
+Two earlier runs that night led to the fixes below. The run before them,
+`steam-orb-live--w2j6` on commit `954e231`, cleared Polargeist 5/5 and both
+other reference levels.
 
-| Run | Polargeist | Back on Track | Stereo Madness |
-| --- | --- | --- | --- |
-| `steam-orb-live--t8n2` | 0/5, restarts at 85.5, 85.5, 50.3, 29.9 and 83.2 s | 1/1 | 1/1 |
-| `steam-orb-live--b5x7` | 4/5, attempt 4 was cut off at 89.0 s while the cube was alive | 1/1 | 1/2, restart at 12.7 s |
-| `steam-orb-live--r4k9` | 1/3, restarts at 67.6 and 67.6 s, interrupted | Not played | Not played |
+| Run | Commit | Dry Out | Polargeist | Back on Track | Stereo Madness |
+| --- | --- | --- | --- | --- | --- |
+| `steam-dry-out--d7x3` | `8006b54` | 0/3, restarts at 37.8, 37.0 and 37.8 s | Not played | Not played | Not played |
+| `steam-dry-out--k3p8` | `1952271` | 2/3, restart at 43.3 s | 2/3, restart at 88.6 s | 1/1 | 1/1 |
 
-**Remaining risk.** The reference levels have one attempt each with the final
-code. Stereo Madness failed once in its last four Steam attempts, before
-`422a85b`. The browser check in `web-orb-timing--w7d3` cleared 2 of 4 attempts
-and predates the later fixes.
+**Remaining risk.** Dry Out cleared 5 of 8 attempts with the column rule.
+Its failures came at 43.3 s, where the cube must jump through a gravity
+portal at the end of the inverted section, at 38.9 s and at 16.7 s.
+Back on Track and Stereo Madness have one attempt per run. The browser check
+in `web-orb-timing--w7d3` cleared 2 of 4 attempts and predates these fixes.
 
 ## What changed
 
@@ -53,19 +63,21 @@ and predates the later fixes.
 | `4f531fa` | The trail behind the cube read as an orb | `t8n2` attempt 4 |
 | `422a85b` | Landing on a surface below the floor | `b5x7` Stereo Madness attempt 1 |
 | `954e231` | Leaving the floor too close to a wide two-block step | `r4k9` attempts 1 and 2 |
+| `1952271` | Walking off a column while a taller column stands in the fall path | `d7x3` attempts 1 and 3 |
+| `28ac817` | A trail joined to a cube on the floor read as a ship for one frame | `k3p8` Polargeist attempt 2 |
 
 Each fix has synthetic tests, and most have an archived frame in the
-[offline checks](RUNBOOK.md#offline-checks). Across the archived traces, the
-fixes after `6f1eb44` changed decisions during play only at the faults above
-and at three takeoffs to orbs, two of them in Dry Out. The simulations and
-comparison scripts are in `steam-capture--q3v8` and `steam-orb-live--w2j6`.
+[offline checks](RUNBOOK.md#offline-checks). Across the archived traces,
+`1952271` changes decisions only in the Dry Out column section, and
+`28ac817` only at its own frame and in crash animations. Vision now records
+how far the side outlines of each platform continue downward, so the
+controller can tell a column from a floating block. The comparisons and
+notes are in the `analysis` folder of each run.
 
-**Local verification.** Commit `954e231` passes 175 unit tests on Python
-3.11.9, `pip check` and all 13 archived decisions. The six optional learning
+**Local verification.** Commit `28ac817` passes 178 unit tests on Python
+3.11.9, `pip check` and all 15 archived decisions. The six optional learning
 tests were skipped locally because PyTorch is absent. They pass in the GitHub
 workflow. See the [learning setup](../README.md#train-the-learning-player).
 
-**Earlier evidence.** Polargeist cleared once in two attempts in
-`steam-step-down--qw6k` with an earlier controller. Back on Track cleared
-twice in two attempts in `steam-flight--8oif`. The [milestone history](development-plan.md)
-records the other levels and the separate learning benchmark.
+**Earlier evidence.** The [milestone history](development-plan.md)
+records the earlier runs, the other levels and the separate learning benchmark.

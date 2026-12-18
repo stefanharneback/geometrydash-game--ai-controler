@@ -207,8 +207,9 @@ inverted-gravity canonicalization for cube, ship and ball (via gravity portals
 as well as ceiling/floor and ship-thrust self-correction).
 
 The calibration series through `steam-calib--c4r10` exercised levels 1–8.
-Stereo Madness and Back on Track produced confirmed clears. Dry Out, Base
-After Base, Can't Let Go, Jumper and Time Machine still need verified clears.
+Stereo Madness and Back on Track produced confirmed clears. Dry Out first
+cleared in `steam-dry-out--k3p8`. Base After Base, Can't Let Go, Jumper and
+Time Machine still need verified clears.
 The catalog establishes level selection. Later modes including UFO, Wave,
 Robot, Spider, Swing and platformer controls require additional work.
 
@@ -223,12 +224,14 @@ actually played and describe those runs only.
 | `steam-landing--o5s7` | Stereo Madness 1/1, Back on Track 0/2 | Restored the narrow-block guard. Both flight failures occurred near 46.5 s. |
 | `steam-flight--8oif` | Back on Track 2/2, Stereo Madness 1/1 | Preferred a reachable nearby corridor when flying between staggered blocks. |
 | `steam-polargeist--5y5e` | Polargeist 0/2, Back on Track 1/1, Stereo Madness 1/1 | Rejected a spurious gravity portal and a false ship detection. Both Polargeist attempts passed the 15 s section. |
-
 | `steam-orb-live--t8n2` | Polargeist 0/5, Back on Track 1/1, Stereo Madness 1/1 | Pressed for orbs in time and captured every game frame. Three attempts passed 83 s. |
 | `steam-orb-live--b5x7` | Polargeist 4/5, Back on Track 1/1, Stereo Madness 1/2 | Tracked a cube that blends into its surroundings and timed the takeoff to orbs. |
 | `steam-orb-live--r4k9` | Polargeist 1/3, interrupted | Fixed a landing below the floor. Two attempts jumped too late onto a two-block step. |
 | `steam-orb-live--w2j6` | Polargeist 5/5, Back on Track 1/1, Stereo Madness 1/1 | Left the floor earlier for wide two-block steps. |
+| `steam-dry-out--d7x3` | Dry Out 0/3 | All three attempts walked off a column into a taller column in the inverted section at 37 s. |
+| `steam-dry-out--k3p8` | Dry Out 2/3, Polargeist 2/3, Back on Track 1/1, Stereo Madness 1/1 | Treated columns in a fall path as walls. First Dry Out clears. A trail read as a ship ended one Polargeist attempt. |
+| `steam-dry-out--m6v2` | Dry Out 3/5, Polargeist 5/5, Back on Track 1/1, Stereo Madness 1/1 | Ignored a ship reading when a trail joins a cube on the floor. |
 
-The last row corresponds to controller commit `954e231`. See the
+The last row corresponds to controller commit `28ac817`. See the
 [latest results](STATUS.md#latest-verified-steam-run) for evidence locations,
 latency and the remaining work.
