@@ -6,34 +6,44 @@ Start with the [offline checks](RUNBOOK.md#offline-checks) from the repository r
 
 ## Next task
 
-Replay Back on Track and Stereo Madness on commit `b0568e9` with the
-[live steps](RUNBOOK.md#live-steam-checks), while the session is unlocked and
-the display is awake. That check is missing because Windows stopped delivering
-game frames during the last run. Then continue with Dry Out at 43 s: the cube
-must land on a one-block hanging block, jump onto a two-block pillar and jump
-again through a gravity portal. Make the first landing leave room for the
-second jump.
+Keep a ship from switching to inverted gravity when it keeps rising after a
+release only because the release reached the game late. Stereo Madness
+attempt 1 in `steam-reference--v5n2` died this way at 79.8 s, as described
+below. Add frames 4225–4232 of that trace to the archived decisions, keep
+the existing inversion checks passing, and replay Stereo Madness and
+Polargeist. Then continue with the Dry Out jump chain at 43 s.
 
-## Latest verified Steam run
+## Latest verified Steam runs
 
-`steam-dry-out--p4t7` played commit `b0568e9` on 18 December.
+Both runs played the controller of commit `b0568e9` on 18 December.
+`steam-reference--v5n2` ran from `f24a5c4`, which changes only documents.
 
-| Level | Clears | Durations | Frame to input p95 in ms (presses) |
-| --- | ---: | --- | --- |
-| Dry Out | 4/5 | 84.1 s four times; restart at 43.2 s | 49–51 (89–187) |
-| Polargeist | 5/5 | 92.9 s each | 36–47 (201–212) |
-| Back on Track | Not verified | Frames stopped at 37.9 s with the cube alive | 33 (60) |
-| Stereo Madness | Not played | The runner stops after an observation failure | – |
+| Run | Level | Clears | Durations | Frame to input p95 in ms (presses) |
+| --- | --- | ---: | --- | --- |
+| `steam-dry-out--p4t7` | Dry Out | 4/5 | 84.1 s four times; restart at 43.2 s | 49–51 (89–187) |
+| `steam-dry-out--p4t7` | Polargeist | 5/5 | 92.9 s each | 36–47 (201–212) |
+| `steam-reference--v5n2` | Back on Track | 1/1 | 84.5 s | 52 (157) |
+| `steam-reference--v5n2` | Stereo Madness | 1/2 | Restart at 79.8 s; 88.9 s | 48–51 (131–157) |
 
-- All nine final images of completed attempts show **Level Complete!**.
-- Dashbot ran at 55–60 observations per second. The game held focus in
-  0 of 18,567 samples. The runner removed its temporary Geode installation.
-- Back on Track ended with "Windows stopped delivering game frames." The last
-  user input was 89 minutes earlier, and the system logged a session
-  transition at 02:22. A retry in `steam-reference--q8w3` at 02:24 received no
-  frames at all.
-- The Dry Out restart is the jump chain named in the next task. Commit
-  `28ac817` failed the same way in `steam-dry-out--k3p8`.
+- All eleven final images of completed attempts show **Level Complete!**.
+- The game held focus in 0 of 18,567 samples in `p4t7` and 0 of 5,239 in
+  `v5n2`. Both runners removed their temporary Geode installation.
+- `p4t7` ran at 55–60 observations per second. `v5n2` ran at about 54, but
+  the host processor was at 100 % throughout and only 0.3–1.2 GB of memory
+  was free, while a virtual machine ran. In the last ship section of
+  Stereo Madness, frames were 30–45 ms old at decisions, against about 19 ms
+  at the start of the level.
+- **Stereo Madness restart.** The controller released the key while the ship
+  rose, and the ship kept rising for about 180 ms. The inverted-flight probe
+  read that as reversed gravity at frame 4232. The controller then analyzed a
+  flipped copy of every frame, which halved its frame rate, and held the key
+  with reversed thrust. That pinned the ship under a block, so the probe saw
+  no motion until the block ended. It switched back at frame 4258, two frames
+  before the ship hit the ceiling spikes. Commits `0e1c481` and `b0568e9`
+  decide identically on the whole trace. The probe dates from `8ff6c66`.
+- In `p4t7`, Back on Track ended with "Windows stopped delivering game
+  frames." after 89 minutes without user input, and the retry
+  `steam-reference--q8w3` received no frames. `v5n2` replaces both.
 
 Earlier runs that night:
 
@@ -46,12 +56,14 @@ Earlier runs that night:
 The run before them, `steam-orb-live--w2j6` on commit `954e231`, cleared
 Polargeist 5/5 and both other reference levels.
 
-**Remaining risk.** Back on Track and Stereo Madness lack a live result for
-`b0568e9`. That commit changes no archived decision on those levels, and it
-delays flight by at most one frame when a ship starts on a surface. Dry Out
-cleared 9 of 13 attempts since the column rule. Its other known failure is at
-16.7 s, where the cube jumps from a hanging box into a block with spikes on
-its side; older controllers failed there too. The browser check in
+**Remaining risk.** The inverted-flight probe can mistake a late release for
+inverted gravity in any ship section, most likely on a loaded host. Dry Out
+cleared 9 of 13 attempts since the column rule. At 43 s the cube must land on
+a one-block hanging block, jump onto a two-block pillar and jump again through
+a gravity portal. The first landing leaves too little room for the second
+jump, which ended one attempt each in `k3p8` and `p4t7`. Dry Out also failed
+once at 16.7 s, where the cube jumps from a hanging box into a block with
+spikes on its side; older controllers failed there too. The browser check in
 `web-orb-timing--w7d3` cleared 2 of 4 attempts and predates these fixes.
 
 ## What changed

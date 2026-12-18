@@ -144,6 +144,9 @@ Wait until `console.log` in the run shows `levels_tested`. Then read the results
 & $python -B $inspect summary $runDir
 ```
 
+Compare processor and memory in `host-load.csv` with earlier runs before
+blaming a failure on the code. In `steam-reference--v5n2` the processor was
+at 100 % and decisions used older frames than usual.
 Inspect `live.json` for errors, focus counts and `stage_removed`. Confirm
 cleanup in `steam-restored.json` before another run. The runner leaves the
 ordinary game open. Close it, and stop the load sampler in `processes.json`.
