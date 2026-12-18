@@ -211,6 +211,15 @@ class ReactivePlayerTests(unittest.TestCase):
         self.assertTrue(grounded.grounded)
         self.assertFalse(player.act(Frame(pixels, 0), grounded, 16, False))
 
+    def test_ignores_a_ship_detection_when_a_trail_raises_the_box_of_a_cube_on_the_floor(self) -> None:
+        pixels = np.zeros((360, 640, 3), dtype=np.uint8)
+        spikes = (Box(372, 235, 29, 28), Box(405, 235, 29, 28))
+        merged = Scene(Box(213, 219, 38, 44), 263, spikes, cube_width=33.28, flying=True)
+        player = ReactivePlayer()
+
+        self.assertFalse(merged.grounded)
+        self.assertFalse(player.act(Frame(pixels, 0), merged, 16, False))
+
     def test_ship_avoids_mid_height_ceiling_and_floor_obstacles(self) -> None:
         ship = Box(215, 170, 40, 20)
         ceiling_hazard = Scene(

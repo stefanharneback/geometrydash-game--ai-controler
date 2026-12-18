@@ -137,9 +137,30 @@ class ReactivePlayer:
             return v2 < -width * 0.002 and v2 <= v1 + width * 0.0005
         return False
 
+    @staticmethod
+    def _rests_on_surface(scene: Scene) -> bool:
+        if scene.grounded:
+            return True
+        if scene.player is None:
+            return False
+        # A trail that joins the outline raises the box center, but not its bottom edge.
+        bottom = scene.player.bottom
+        tolerance = scene.player.width * 0.14
+        return (scene.floor_y is not None and abs(bottom - scene.floor_y) <= tolerance) or any(
+            surface.left < scene.player.right
+            and surface.right > scene.player.left
+            and abs(bottom - surface.y) <= tolerance
+            for surface in scene.platforms
+        )
+
     def act(self, frame: Frame, scene: Scene, frame_age_ms: float, held: bool) -> bool:
         self._held = held
-        if scene.flying and scene.grounded and scene.ceiling_y is None and self._previous_flight is None:
+        if (
+            scene.flying
+            and scene.ceiling_y is None
+            and self._previous_flight is None
+            and self._rests_on_surface(scene)
+        ):
             # A merged avatar outline can look like a ship while standing on a platform.
             scene = replace(scene, flying=False)
         portal_target = self._portal_gravity_flip(scene, frame.presented_ms)
